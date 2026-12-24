@@ -1,6 +1,7 @@
 /.quarto/
 /_site/
 /_results/
+/_papers.json
 /.venv/
 # 依存は毎回最新で解決する（AGENTS.md「版の方針」）。
 uv.lock

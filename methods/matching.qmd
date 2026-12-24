@@ -238,6 +238,8 @@ print(f"比較群の重みの最大: {w[~t].max():.1f}  比較群の有効標本
 - **傾向スコアでのマッチングは、かえってバランスを悪くすることがある。** 傾向スコアだけで組を作ると、共変量そのものは似ていない組が混ざる（King and Nielsen 2019）。マハラノビス距離や完全一致を組み合わせる方法、重み付けの方法も比べる。
 - **マッチング後の標準誤差には注意が要る。** 組を作ったことによる依存を無視すると誤る。復元ありのマッチングでは Abadie and Imbens (2006) の分散を使い、ブートストラップは使えない（Abadie and Imbens 2008）。非復元のマッチングのあとに回帰するなら、組でクラスターした標準誤差が使える（Abadie and Spiess 2022）。このページの最近傍マッチングは非復元である。
 
+最近の論文をもとにした続き：[二重機械学習](dml.qmd)、[因果フォレストと割当ルール](causal-forest.qmd)、[観察されない交絡への感度分析](sensitivity.qmd)。
+
 ## 参考文献
 
 - Abadie, A., & Imbens, G. W. (2006). Large sample properties of matching estimators for average treatment effects. *Econometrica*, 74(1), 235–267.

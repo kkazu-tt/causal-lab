@@ -14,10 +14,13 @@
 |---|---|
 | `methods/<key>.qmd` | 手法ごとのページ。`<key>` は結果のファイル名にも使う |
 | `index.qmd` | ダッシュボード。各ページが書いた `_results/*.json` を読んで一覧にする（最後に描画する） |
+| `papers.qmd` | 新着の論文。`scripts/fetch_papers.py` が集めた `_papers.json` を、手法ごとに並べる |
 | `environment.qmd` | 実行環境。R・Python・パッケージ・Quarto・ブラウザの中のエンジンの版を記録する |
 | `R/setup.R` | 各ページが最初に読む。図の見た目と `record()` |
 | `scripts/check_results.py` | 推定値が想定の範囲に入るか、R と Python が一致するかを確かめる |
 | `scripts/check_live.py` | ヘッドレスの Chrome で各ページの「Run Code」を全部押し、ブラウザの中の例が動くかを確かめる |
+| `scripts/fetch_papers.py` | 主要17誌に直近90日で載った論文を Crossref から取り、題名と要旨の語（`TOPICS`）で手法に分けて `_papers.json` に書く。取れなければ公開中の一覧を使う |
+| `scripts/write_updates.py` | 描画の最後に、手法と論文の一覧を `_site/updates.json` に書く。slack-agent の受付役が毎時読み、増えた分を Slack の `#git-webhook` に知らせる |
 | `scripts/wrangler.sh` | wrangler を動かし、出力のメールアドレスを伏せる（認証エラーで wrangler が持ち主のメールを出すため。CI の wrangler はすべてこれを通す） |
 | `scripts/serve.py` | `_site` を手元で配る（標準の http.server は同時の読み込みで接続がリセットされる） |
 | `_extensions/r-wasm/live` | quarto-live（ブラウザの中の R と Python）。CI は毎回最新のリリースで置き換える |
@@ -29,7 +32,9 @@
 ## ページの規約
 
 - front matter は `format: live-html` と `engine: knitr`。本文の最初に `{{< include ../_extensions/r-wasm/live/_knitr.qmd >}}` を置き、隠したチャンクで `source("R/setup.R")` する。コードはプロジェクトの根で動く（`execute-dir: project`）
-- 節の順: 何を推定するか → 識別の仮定 → 実データの例（R と Python のタブ）→ ブラウザで試す → 落とし穴 → 参考文献
+- 節の順: 何を推定するか → 識別の仮定 → 最近の論文で変わったこと（最近の論文をもとにしたページだけ）→ 実データの例（R と Python のタブ）→ ブラウザで試す → 落とし穴 → 参考文献
+- ページを足すときは、`index.qmd` の `groups` と `_quarto.yml` のメニューに同じ順で足す（`groups` に無いページがあると描画が止まる）。新しい手法を `papers.qmd` の仕分けにも入れるなら `scripts/fetch_papers.py` の `TOPICS` に語を足す
+- 論文の主張は、原文か要旨で確かめたことだけを書く。書誌は Crossref で照合する。最近の論文をもとにしたページは `record()` に `recent = "著者 (年, 誌名)"` を書く（ダッシュボードのカードに出る）
 - 実データは R のパッケージに付いたものを R で読み、Python へは reticulate で渡す（`r.<名前>`）。CSV を作って配らない（データの再配布を避けるため）
 - R と Python で同じ推定をしたら、`record()` に `<名前>` と `<名前>_python` を両方書く。CI が一致を確かめる
 - `record("<key>", method, page, data, question, estimand, estimate, se, estimator, expect = c(下限, 上限))` を必ず呼ぶ。推定量に固有の区間があるなら `ci = c(下限, 上限)` と `ci_label` も書く（ダッシュボードは ±1.96×se の代わりにそれを出す）。`expect` は公表値か、いまの推定値の近くの狭い範囲。パッケージの更新で既定値や計算が変わったら CI が止まる
@@ -51,6 +56,7 @@ R・R のパッケージ・Python・Python のパッケージ・Quarto・quarto-
 ```sh
 export PATH="$HOME/.local/quarto/1.10.19/bin:$PATH"   # Quarto は ~/.local/quarto に展開してある
 uv sync                                                # Python の依存（.venv）
+python3 scripts/fetch_papers.py                        # 新着の論文（papers.qmd と index.qmd が読む。初回だけ必要）
 quarto render                                          # 全ページ。1ページなら quarto render methods/did.qmd
 python3 scripts/check_results.py
 python3 scripts/serve.py 8765 &                        # サンドボックスの外で

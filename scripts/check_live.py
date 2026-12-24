@@ -5,6 +5,7 @@
 
 使い方（手元の _site は scripts/serve.py で配ってから。本番なら公開先の URL を渡す）:
   uv run --no-project --with playwright python scripts/check_live.py http://127.0.0.1:8765
+  （ページを絞るなら、後ろに did rd のように名前を並べる。手元で分けて並列に流すときに使う）
 Chrome は GitHub の ubuntu-24.04 のランナーと手元の Mac に入っているものを使う（channel="chrome"）。
 """
 
@@ -16,7 +17,11 @@ from playwright.sync_api import sync_playwright
 base = sys.argv[1].rstrip("/")
 # ページの一覧はリポジトリの methods/*.qmd から作る（本番を確かめるときは手元に _site が無いため）
 root = pathlib.Path(__file__).resolve().parent.parent
-pages = ["index.html", "environment.html"] + sorted(f"methods/{p.stem}.html" for p in (root / "methods").glob("*.qmd"))
+pages = ["index.html", "papers.html", "environment.html"] + sorted(f"methods/{p.stem}.html" for p in (root / "methods").glob("*.qmd"))
+if sys.argv[2:]:
+    pages = [p for p in pages if pathlib.PurePath(p).stem in sys.argv[2:]]
+    if len(pages) != len(sys.argv[2:]):
+        sys.exit(f"名前の合わないページがあります（見つかったのは {pages}）")
 problems = []
 
 with sync_playwright() as pw:
@@ -43,6 +48,7 @@ with sync_playwright() as pw:
                     cell.locator(".exercise-editor-btn-run-code").click()
                     page.wait_for_function(
                         """c => c.querySelector('.exercise-editor-eval-indicator').classList.contains('d-none')
+                             && c.querySelector('.cell-output-container')
                              && c.querySelector('.cell-output-container').innerText.trim().length
                                 + c.querySelectorAll('.cell-output-container img, .cell-output-container canvas').length > 0""",
                         arg=cell.element_handle(),

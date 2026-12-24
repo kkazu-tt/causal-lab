@@ -238,6 +238,8 @@ print(f"2SLS の推定値の中央50%の幅: {q75 - q25:.2f}")
 - **除外制約は検定できない。** 操作変数が2つ以上あれば過剰識別の検定（J 検定）ができるが、それは少なくとも1つが妥当だという前提の上での検定であり、除外制約そのものを確かめるものではない。この例でも、売上税が高い州ではたばこへの態度が違う、といった経路がないことは論じるしかない。
 - **効果が単位ごとに違うと、推定値は全体の平均効果ではない。** 処置が二値なら、単調性の下で 2SLS が推定するのは、操作変数によって処置が変わる単位（遵守者）の平均効果である（局所平均処置効果、LATE。Imbens and Angrist 1994）。この例の価格のように処置が連続量なら、2SLS は、操作変数が処置を動かした範囲での限界的な効果を、操作変数が処置をどれだけ動かしたかで重み付けた平均になる（Angrist and Imbens 1995）。需要と供給の連立方程式の文脈では、Angrist, Graddy, and Imbens (2000) が魚の需要の例でこの解釈を示した。どちらの場合も、操作変数が変われば推定値も変わりうる。
 
+最近の論文をもとにした続き：[共変量を入れた操作変数法と LATE](iv-covariates.qmd)、[シフトシェア操作変数](shift-share.qmd)。
+
 ## 参考文献
 
 - Anderson, T. W., & Rubin, H. (1949). Estimation of the parameters of a single equation in a complete system of stochastic equations. *Annals of Mathematical Statistics*, 20(1), 46–63.

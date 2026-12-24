@@ -1,0 +1,335 @@
+---
+title: "二重機械学習（DML）"
+subtitle: "共変量の効き方を機械学習に任せたまま、処置の効果とその標準誤差を推定する"
+format: live-html
+engine: knitr
+---
+
+{{< include ../_extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| include: false
+source("R/setup.R")
+library(hdm)
+library(ranger)
+```
+
+## 何を推定するか
+
+共変量 $X$ をそろえたうえでの、処置 $D$ の結果 $Y$ への効果を推定する。$X$ が結果や処置にどう効くかには関心がないが、それを当てないと効果は求まらない。このような関数を局外関数（nuisance function）と呼ぶ。二重機械学習（double/debiased machine learning、DML）は、局外関数をランダムフォレストやラッソなどの学習器で推定し、その誤差が効果の推定値に響きにくい式で効果を求める。
+
+このページでは2つの推定対象を扱う。
+
+- **部分線形モデルの係数** $\theta$：$Y = \theta D + g(X) + \varepsilon$。$Y$ と $D$ のそれぞれから $X$ で予測できる部分を引き、残差どうしを回帰する。
+- **平均処置効果（ATE）**：処置があるときとないときの結果の予測値の差に、傾向スコアで重みを付けた残差を足して補正する（AIPW）。効果が人によって違ってもよい。
+
+どちらの式も、局外関数の推定に小さな誤差があっても、推定値のずれは誤差の2乗ほどに収まるように作られている。この性質をネイマン直交性と呼ぶ。さらに、データをいくつかに分け、ある組の予測値は残りの組で学習した関数から作る。これを交差適合（cross-fitting）と呼び、学習器が本人のデータを覚え込むこと（過学習）による偏りを防ぐ。
+
+## 識別の仮定
+
+- **無交絡（条件付き独立）**：$X$ をそろえれば、処置の割り当ては結果の潜在的な値と独立になる。マッチングや回帰と同じ仮定で、機械学習を使っても弱くならない。
+- **重なり**：どの $X$ の値の人にも、処置を受ける人と受けない人の両方がいる。
+- **局外関数がよく当たる**：識別ではなく推定の条件である。誤差が標本の大きさ $n$ に対して $n^{-1/4}$ より速く小さくなることが、よく使われる目安になる（Chernozhukov et al. 2018; Ahrens et al. 2026）。
+
+## 最近の論文で変わったこと
+
+Ahrens et al. (2026) は、DML を提案した Chernozhukov et al. (2018) の著者を含む6人による解説で、使い方の手順を示した。
+
+- **学習器の選び方で結論が変わることがある。** 2018年の論文の例では、学習器を替えても結論は変わらなかった。Ahrens et al. (2026) は、ネットで募集する仕事の報酬と、仕事が埋まるまでの時間の関係（Dube et al. 2020）を12の学習器で推定し直し、推定値が−3.9から2.1まで散らばることを示した。両端は、結果をほとんど予測できなかったニューラルネットの値である。最もよく当たった勾配ブースティングの3つは、−0.06から−0.04にまとまった。そこで、性質の違う学習器を並べ、学習に使っていないデータでの $R^2$ で当たり具合を比べることを勧めている。
+- **分割を変えてくり返す。** 交差適合の結果は、データの分け方の乱数で動く。何度かくり返して中央値を報告し、分割によって大きく動くなら、外れ値の多さ、重なりの悪さ、学習器の不安定さを疑う。
+- **直交性と交差適合は、片方だけでは足りない。** 下の例と同じ401(k) のデータに似せたシミュレーション（真の効果は約6,889ドル）で、傾向スコアの重み付けだけの推定は、交差適合をしても平均756ドル偏った。AIPW は交差適合をしないと95%区間が真の値を含む割合が91%に下がり、両方を使うと偏りは47ドル、割合は94.5%だった。
+- **共変量が少なくても使いどころがある。** 線形などの関数の形を前もって決めずに済むので、従来の回帰の結果を確かめる手段にもなる。
+
+## 実データの例：401(k) の加入資格と金融資産
+
+`hdm` パッケージの `pension` は、米国の1991年の調査（Survey of Income and Program Participation）から取った9,915世帯のデータである（Chernozhukov and Hansen 2004）。401(k) は勤め先を通じて加入する税制優遇のある退職貯蓄で、勤め先が制度を持つ人だけに加入の資格（`e401`）がある。結果は純金融資産（`net_tfa`、ドル）である。資格は無作為に割り当てられていない。Poterba, Venti, and Wise (1995) は、当時の人は401(k) の有無ではなく所得などの条件で仕事を選んでいたとみなし、所得などをそろえれば資格は外生だと考えた。
+
+共変量は Chernozhukov et al. (2018) と同じ9つ（年齢、所得、教育年数、世帯の人数、婚姻、共働き、確定給付年金、個人退職勘定 IRA への加入、持ち家）である。
+
+```{r}
+data(pension, package = "hdm")
+x <- c("age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown")
+X <- as.matrix(pension[, x])
+y <- pension$net_tfa
+d <- pension$e401
+```
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+# 学習器：(X1, y1) で学習し、X0 の人の予測値を返す
+linear <- function(X1, y1, X0) {
+  family <- if (all(y1 %in% 0:1)) binomial() else gaussian()
+  predict(glm(y1 ~ ., data = data.frame(X1), family = family), data.frame(X0), type = "response")
+}
+lasso <- function(X1, y1, X0) as.vector(predict(rlasso(X1, y1, post = FALSE), X0))
+forest <- function(X1, y1, X0) {
+  fit <- ranger(x = X1, y = y1, num.trees = 200, max.depth = 8, seed = 1, num.threads = 2)
+  predict(fit, X0, num.threads = 2)$predictions
+}
+
+# 交差適合：fold が k の人の予測値を、それ以外の人で学習した関数から作る
+crossfit <- function(X, learner, fold) {
+  # l は E[Y | X]、r は傾向スコア、g1 と g0 は処置があるときとないときの E[Y | X]
+  p <- data.frame(l = y, r = d, g1 = y, g0 = y)
+  for (k in unique(fold)) {
+    te <- fold == k
+    p$l[te] <- learner(X[!te, ], y[!te], X[te, ])
+    p$r[te] <- learner(X[!te, ], d[!te], X[te, ])
+    p$g1[te] <- learner(X[!te & d == 1, ], y[!te & d == 1], X[te, ])
+    p$g0[te] <- learner(X[!te & d == 0, ], y[!te & d == 0], X[te, ])
+  }
+  p$r <- pmin(pmax(p$r, 0.01), 0.99) # 0 や 1 に近い傾向スコアは端で切る
+  p
+}
+
+dml <- function(p) {
+  ry <- y - p$l
+  rd <- d - p$r
+  theta <- sum(rd * ry) / sum(rd^2) # 残差どうしの回帰
+  psi <- p$g1 - p$g0 + d * (y - p$g1) / p$r - (1 - d) * (y - p$g0) / (1 - p$r) # AIPW
+  c(plm = theta, plm_se = sqrt(sum((ry - theta * rd)^2 * rd^2)) / sum(rd^2),
+    ate = mean(psi), ate_se = sd(psi) / sqrt(length(psi)),
+    r2_y = 1 - sum(ry^2) / sum((y - mean(y))^2), r2_d = 1 - sum(rd^2) / sum((d - mean(d))^2))
+}
+
+# 5分割の交差適合を、分け方を変えて5回くり返す
+folds <- lapply(1:5, \(s) { set.seed(s); sample(rep_len(1:5, length(y))) })
+# ラッソには2乗と交互作用の項も渡す
+X2 <- model.matrix(~ .^2 + I(age^2) + I(inc^2) + I(educ^2) + I(fsize^2), data.frame(scale(X)))[, -1]
+runs <- list(
+  `線形・ロジット` = sapply(folds, \(f) dml(crossfit(X, linear, f))),
+  `ラッソ` = sapply(folds, \(f) dml(crossfit(X2, lasso, f))),
+  `ランダムフォレスト` = sapply(folds, \(f) dml(crossfit(X, forest, f)))
+)
+
+# 分割についての中央値。標準誤差には、分割によるずれも足す（Chernozhukov et al. 2018）
+med <- function(m, v) {
+  est <- median(m[v, ])
+  c(est = est, se = sqrt(median(m[paste0(v, "_se"), ]^2 + (m[v, ] - est)^2)))
+}
+round(runs[["ランダムフォレスト"]]["ate", ]) # 分け方だけを変えた5回の ATE
+```
+
+## Python
+
+```{python}
+import numpy as np
+import statsmodels.api as sm
+from sklearn.ensemble import RandomForestRegressor
+
+# R で読んだデータと、R で作った1つ目の分割を reticulate で受け取る
+X, y, d = r.X, np.array(r.y, float), np.array(r.d, float)
+fold = np.array(r.folds[0])
+
+def linear(X1, y1, X0):
+    family = sm.families.Binomial() if set(y1) == {0, 1} else sm.families.Gaussian()
+    return sm.GLM(y1, sm.add_constant(X1), family=family).fit().predict(sm.add_constant(X0))
+
+def forest(X1, y1, X0):
+    rf = RandomForestRegressor(100, max_depth=8, max_features=3, n_jobs=2, random_state=1)
+    return rf.fit(X1, y1).predict(X0)
+
+def dml(learner):
+    l, m, g1, g0 = np.zeros((4, len(y)))
+    for k in np.unique(fold):
+        te, tr = fold == k, fold != k
+        l[te] = learner(X[tr], y[tr], X[te])
+        m[te] = learner(X[tr], d[tr], X[te])
+        g1[te] = learner(X[tr & (d == 1)], y[tr & (d == 1)], X[te])
+        g0[te] = learner(X[tr & (d == 0)], y[tr & (d == 0)], X[te])
+    m = m.clip(0.01, 0.99)
+    ry, rd = y - l, d - m
+    psi = g1 - g0 + d * (y - g1) / m - (1 - d) * (y - g0) / (1 - m)
+    return {"plm": rd @ ry / (rd @ rd), "ate": psi.mean()}
+
+linear_py, forest_py = dml(linear), dml(forest)
+for name, est in {"線形・ロジット": linear_py, "ランダムフォレスト": forest_py}.items():
+    print(f"{name}: 部分線形 {est['plm']:,.0f} ドル、ATE {est['ate']:,.0f} ドル")
+```
+
+線形・ロジットの値は、同じ分割を使った R の値と一致する。ランダムフォレストは乱数と実装が違うので、近い値になるだけである。
+
+:::
+
+```{r}
+#| include: false
+usd <- \(v) format(round(v), big.mark = ",", trim = TRUE)
+r2 <- \(n, v) sprintf("%.2f", median(runs[[n]][v, ]))
+rf_ate <- med(runs[["ランダムフォレスト"]], "ate")
+rf_plm <- med(runs[["ランダムフォレスト"]], "plm")
+lin_ate <- med(runs[["線形・ロジット"]], "ate")
+rf_split <- range(runs[["ランダムフォレスト"]]["ate", ])
+raw_diff <- mean(y[d == 1]) - mean(y[d == 0])
+covers_zero <- function(est, se) if (abs(est / se) < qnorm(0.975)) "0 を含む" else "0 を含まない"
+
+# 交差適合をしない場合：全員で学習し、同じ人の予測値を作る
+insample <- dml(data.frame(
+  l = forest(X, y, X), r = pmin(pmax(forest(X, d, X), 0.01), 0.99),
+  g1 = forest(X[d == 1, ], y[d == 1], X), g0 = forest(X[d == 0, ], y[d == 0], X)
+))
+
+# 線形・ロジットの ATE（1つ目の分割）を最も下げている比較群の1世帯
+p_lin <- crossfit(X, linear, folds[[1]])
+pull <- -(1 - d) * (y - p_lin$g0) / (1 - p_lin$r) / length(y)
+top <- which.min(pull)
+rich <- X[, "inc"] > 130000
+
+record(
+  "dml",
+  method = "二重機械学習（DML）",
+  page = "methods/dml.html",
+  data = "hdm::pension（米国の9,915世帯、1991年）",
+  question = "401(k) の加入資格は純金融資産を増やしたか",
+  estimand = "ATE",
+  estimate = rf_ate[["est"]],
+  se = rf_ate[["se"]],
+  estimator = "交差適合した AIPW（ランダムフォレスト、5通りの分割の中央値）",
+  recent = "Ahrens, Chernozhukov, Hansen, Kozbur, Schaffer, and Wiemann (2026, JEL)",
+  plm_forest = rf_plm[["est"]],
+  published = 8105, # Chernozhukov et al. (2018) の表2（ランダムフォレスト、5分割）
+  plm_linear = runs[["線形・ロジット"]][["plm", 1]],
+  plm_linear_python = reticulate::py$linear_py$plm,
+  ate_linear = runs[["線形・ロジット"]][["ate", 1]],
+  ate_linear_python = reticulate::py$linear_py$ate,
+  # 公表値の近く。分割と森の乱数を8通り変えると 8,043〜8,210 だった。外れたら CI が公開を止める
+  expect = c(7850, 8350)
+)
+```
+
+表は、5通りの分割についての中央値である。括弧の中は標準誤差で、$R^2$ は学習に使っていない組での当たり具合を示す。
+
+```{r}
+#| echo: false
+cell <- \(m, v) { e <- med(m, v); sprintf("%s（%s）", usd(e[["est"]]), usd(e[["se"]])) }
+data.frame(
+  学習器 = names(runs),
+  `資産の R²` = sapply(names(runs), r2, "r2_y"),
+  `資格の R²` = sapply(names(runs), r2, "r2_d"),
+  `部分線形モデルの係数` = sapply(runs, cell, "plm"),
+  `ATE（AIPW）` = sapply(runs, cell, "ate"),
+  check.names = FALSE
+) |>
+  knitr::kable(row.names = FALSE, align = "lrrrr")
+```
+
+資格のある世帯とない世帯の資産の単純な差は `r usd(raw_diff)` ドルである。ランダムフォレストで共変量の違いを除くと、ATE は `r usd(rf_ate[["est"]])` ドルに縮む。Chernozhukov et al. (2018) が同じデータと9つの共変量で、100通りの分割の中央値として報告した値は8,105ドル（標準誤差1,299）で、これに近い。
+
+```{r}
+#| echo: false
+#| fig-height: 3
+#| fig-cap: "学習器ごとの ATE（AIPW）。橙の点は5通りの分割の1つずつ、青の点と線は中央値と95%信頼区間。"
+per_split <- data.frame(learner = rep(names(runs), each = 5), ate = unlist(lapply(runs, \(m) m["ate", ])))
+medians <- data.frame(learner = names(runs), t(sapply(runs, med, "ate")))
+ggplot(medians, aes(est, factor(learner, levels = rev(names(runs))))) +
+  geom_vline(xintercept = 0, linewidth = 0.3) +
+  geom_errorbar(aes(xmin = est - 1.96 * se, xmax = est + 1.96 * se), width = 0, linewidth = 0.6, colour = col_main) +
+  geom_point(size = 2.8, colour = col_main) +
+  geom_point(data = per_split, aes(x = ate), size = 1.6, colour = col_second, alpha = 0.7, position = position_nudge(y = -0.22)) +
+  scale_x_continuous(labels = \(v) format(v, big.mark = ",", trim = TRUE)) +
+  labs(x = "ATE の推定値（ドル）", y = NULL)
+```
+
+- **学習器の違い**：線形・ロジットは、どちらの $R^2$ も最も低く、ATE は `r usd(lin_ate[["est"]])` ドル、標準誤差は `r usd(lin_ate[["se"]])` ドルになった。95%信頼区間は`r covers_zero(lin_ate[["est"]], lin_ate[["se"]])`。ロジットは所得が13万ドルを超える `r sum(rich)` 世帯の傾向スコアを平均 `r sprintf("%.2f", mean(p_lin$r[rich]))` と予測したが、実際に資格があったのは `r round(100 * mean(d[rich]))`% である。1つ目の分割では、資格がないのに傾向スコアが `r sprintf("%.2f", p_lin$r[top])` とされた資産 `r usd(y[top])` ドルの1世帯だけで、ATE が `r usd(-pull[top])` ドル下がっている。
+- **分割の違い**：ランダムフォレストの ATE は、分け方だけで `r usd(rf_split[1])` ドルから `r usd(rf_split[2])` ドルまで動いた。標準誤差よりは小さいが、1回の分割の値だけを報告すると、この幅が読者に見えない。
+- **交差適合の有無**：同じ森を交差適合なしで使うと、資産の $R^2$ は `r sprintf("%.2f", insample[["r2_y"]])` に上がったように見え、ATE の標準誤差は `r usd(insample[["ate_se"]])` ドルに縮む。残差が、本人のデータを覚え込んだぶんだけ小さくなるからで、精度が上がったのではない。
+
+## ブラウザで試す：交差適合をしないと
+
+スライダーを動かすと、ブラウザの中の R（webR）がデータを300回作り直し、部分線形モデルの係数を推定する。$Y$ の予測には、$X$ が近い $k$ 人の平均（近傍法）を使う。$D$ の予測は30人の平均に固定した。交差適合をしないと、近い $k$ 人に本人が入り、予測値が本人の結果を $1/k$ だけ写し取る。その中には処置の効果も含まれるので、$k$ が小さいほど推定値は0へ縮む。交差適合をすると、$k$ が小さくても推定値は本当の効果（1）のまわりに散らばる。
+
+```{ojs}
+//| echo: false
+viewof k = Inputs.range([1, 60], {value: 5, step: 1, label: "Y の予測に使う人数 k"})
+viewof conf = Inputs.range([0, 3], {value: 1, step: 0.25, label: "交絡の強さ"})
+```
+
+```{webr}
+#| autorun: true
+#| fig-width: 7
+#| fig-height: 4
+#| input:
+#|   - k
+#|   - conf
+set.seed(1)
+n <- 400; reps <- 300
+x <- runif(n)
+fold <- sample(rep_len(1:5, n))
+D <- conf * sin(2 * pi * x) + matrix(rnorm(n * reps), n)
+Y <- 1 * D + conf * sin(2 * pi * x) + matrix(rnorm(n * reps), n) # 本当の効果は1
+
+# X が近い k 人の平均を取る行列。交差適合なら、自分と別の組の人だけから選ぶ
+nearest <- function(k, cross) t(sapply(1:n, function(i) {
+  ok <- if (cross) which(fold != fold[i]) else 1:n
+  near <- ok[order(abs(x[ok] - x[i]))[1:k]]
+  replace(numeric(n), near, 1 / k)
+}))
+estimate <- function(cross) {
+  ry <- Y - nearest(k, cross) %*% Y
+  rd <- D - nearest(30, cross) %*% D
+  colSums(rd * ry) / colSums(rd^2)
+}
+without <- estimate(FALSE); with <- estimate(TRUE)
+cat(sprintf("本当の効果: 1  推定値の平均: 交差適合なし %.2f、交差適合あり %.2f\n", mean(without), mean(with)))
+
+# 推定値の分布。交差適合ありは上、なしは下に描く
+br <- seq(-0.025, 1.525, by = 0.05)
+n1 <- hist(with, breaks = br, plot = FALSE)$counts
+n0 <- hist(without, breaks = br, plot = FALSE)$counts
+top <- max(n1, n0)
+plot(NULL, xlim = range(br), ylim = c(-top, top), yaxt = "n", xlab = "推定値", ylab = "回数")
+rect(head(br, -1), 0, br[-1], n1, col = "#2a78d6", border = "white")
+rect(head(br, -1), -n0, br[-1], 0, col = "#eb6834", border = "white")
+abline(h = 0); abline(v = 1, lty = 2)
+text(1.5, top, "交差適合あり", adj = c(1, 1))
+text(1.5, -top, "交差適合なし", adj = c(1, 0))
+```
+
+もう1つの材料である直交性は、Python（ブラウザの中の Pyodide）で試せる。素朴な方法は、$Y$ を $D$ と $X$ のラッソで回帰し、$X$ の部分だけを引いてから $D$ に回帰する。ラッソは係数を0へ縮めるので、残った交絡がそのまま偏りになる。`alpha`（罰則の強さ）を書き換えて「Run Code」を押す。
+
+```{pyodide}
+import numpy as np
+from sklearn.linear_model import Lasso
+from sklearn.model_selection import cross_val_predict
+
+alpha = 0.1  # ラッソの罰則。大きいほど係数を強く縮める
+n, p = 500, 100
+rng = np.random.default_rng(1)
+b = 1 / np.arange(1, p + 1)  # 共変量の係数（だんだん小さくなる）
+naive, dml = [], []
+for _ in range(50):
+    X = rng.normal(size=(n, p))
+    D = X @ b + rng.normal(size=n)
+    Y = 1 * D + X @ b + rng.normal(size=n)  # 本当の効果は1
+    # 素朴な差し込み：D を残差にしない
+    g = X @ Lasso(alpha=alpha).fit(np.c_[D, X], Y).coef_[1:]
+    naive.append(D @ (Y - g) / (D @ D))
+    # DML：Y と D の両方を、5分割の交差適合で残差にする
+    ry = Y - cross_val_predict(Lasso(alpha=alpha), X, Y, cv=5)
+    rd = D - cross_val_predict(Lasso(alpha=alpha), X, D, cv=5)
+    dml.append(rd @ ry / (rd @ rd))
+
+print(f"本当の効果: 1  素朴な差し込みの平均: {np.mean(naive):.2f}  DML の平均: {np.mean(dml):.2f}")
+```
+
+## 落とし穴
+
+- **機械学習は交絡を見つけてくれない。** 何をそろえれば無交絡になるかは、使う前に理屈で決める（Ahrens et al. 2026）。候補の変数を大量に入れて選ばせると、処置の影響を受けた変数など、そろえてはいけない変数が少し混じるだけで推定値が偏る（Hünermund, Louw, and Caspi 2023）。
+- **学習器を1つに決めない。** 上の例でも、学習器によって ATE は数千ドル違った。ラッソは、標本が大きくても効いている変数を落とし、交絡を残すことがある。Wüthrich and Zhu (2023) は、罰則を1.5倍にしても結果が変わらないかを確かめるよう勧めている。
+- **部分線形モデルの係数は ATE と限らない。** 効果が人によって違うと、係数は、資格のある人とない人が混ざっている（処置の分散が大きい）$X$ ほど重い平均になる（Goldsmith-Pinkham, Hull, and Kolesár 2024）。平均の効果を知りたいなら AIPW を使う。
+- **傾向スコアの端を見る。** 0や1に近い人には大きな重みが付き、上の線形・ロジットのように1世帯で推定値が動く。Chernozhukov et al. (2018) は0.01と0.99で切った。切る位置を変えて、結果が保たれるかも見る。
+- **まとまりのあるデータは、まとまりごとに分ける。** 同じ学校や同じ個人の観測が学習側と予測側に分かれると、交差適合をしても独立にならない。分割も標準誤差もまとまりの単位にする（Ahrens et al. 2026）。まとまりが2方向にあるときの方法もある（Chiang, Kato, Ma, and Sasaki 2022）。
+
+## 参考文献
+
+- Ahrens, A., Chernozhukov, V., Hansen, C., Kozbur, D., Schaffer, M. E., & Wiemann, T. (2026). An introduction to double/debiased machine learning. *Journal of Economic Literature*, 64(4), 1263–1313.
+- Chernozhukov, V., Chetverikov, D., Demirer, M., Duflo, E., Hansen, C., Newey, W., & Robins, J. (2018). Double/debiased machine learning for treatment and structural parameters. *Econometrics Journal*, 21(1), C1–C68.
+- Chernozhukov, V., & Hansen, C. (2004). The effects of 401(k) participation on the wealth distribution: An instrumental quantile regression analysis. *Review of Economics and Statistics*, 86(3), 735–751.
+- Chiang, H. D., Kato, K., Ma, Y., & Sasaki, Y. (2022). Multiway cluster robust double/debiased machine learning. *Journal of Business & Economic Statistics*, 40(3), 1046–1056.
+- Dube, A., Jacobs, J., Naidu, S., & Suri, S. (2020). Monopsony in online labor markets. *American Economic Review: Insights*, 2(1), 33–46.
+- Goldsmith-Pinkham, P., Hull, P., & Kolesár, M. (2024). Contamination bias in linear regressions. *American Economic Review*, 114(12), 4015–4051.
+- Hünermund, P., Louw, B., & Caspi, I. (2023). Double machine learning and automated confounder selection: A cautionary tale. *Journal of Causal Inference*, 11(1), 20220078.
+- Poterba, J. M., Venti, S. F., & Wise, D. A. (1995). Do 401(k) contributions crowd out other personal saving? *Journal of Public Economics*, 58(1), 1–32.
+- Wüthrich, K., & Zhu, Y. (2023). Omitted variable bias of Lasso-based inference methods: A finite sample analysis. *Review of Economics and Statistics*, 105(4), 982–997.

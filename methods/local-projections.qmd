@@ -1,0 +1,283 @@
+---
+title: "ローカル・プロジェクション（LP）"
+subtitle: "ショックの後の動きを、1期後・2期後・…と、期ごとの回帰で直接測る"
+format: live-html
+engine: knitr
+---
+
+{{< include ../_extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| include: false
+source("R/setup.R")
+library(fixest)
+```
+
+## 何を推定するか
+
+あるショック（政策金利の予想外の変化など）が、h 期後の結果を平均でどれだけ動かすかを推定する。h を1、2、3、…と変えて並べたものを、インパルス応答と呼ぶ。
+
+ローカル・プロジェクション（local projection、LP）は、h ごとに別の回帰を行う（Jordà 2005）。h 期後の結果を、今期のショックと、ショックより前に決まっていた変数に回帰し、ショックの係数を h 期後の反応とみなす。もう1つの方法であるベクトル自己回帰（VAR）は、1期先の動きだけを推定し、それを h 回くり返して先へ延ばす。遅れの長さに制限を置かなければ、両者は同じ反応を推定する（Plagborg-Møller and Wolf 2021）。違いは、遅れを数期に絞ったときに出る。
+
+## 識別の仮定
+
+- **ショックが外生である**：統制した変数を所与とすれば、ショックは、結果を動かすほかの要因と無関係に起きている。LP は、この問題を解いてくれない（Jordà and Taylor 2025）。
+- **順序の仮定**：下の例では、中央銀行は同じ四半期の景気とインフレ率を見て金利を決め、金利が景気とインフレ率を動かすのは次の四半期から、と仮定する。
+- **線形である**：反応はショックの大きさに比例し、利上げと利下げで符号だけが逆になり、景気の状態にもよらない。
+
+## 最近の論文で変わったこと
+
+- **LP の信頼区間は、モデルの小さな誤りに強い。遅れの短い VAR の区間は弱い。** Montiel Olea, Plagborg-Møller, Qian, and Wolf (2026) は、結果やショックをよく予測する遅れさえ統制していれば、ほかに小さな誤りがあっても、LP の区間は決めた割合で本当の値を含むことを示した。VAR の区間は、よく使われる長さの遅れでは、統計的に見つけにくい小さな誤りでも、含む割合が大きく下がりうる。石油価格のショックの例に合わせた模擬実験では、遅れを12か月か AIC で選んだ VAR の90%区間が本当の値を含む割合は、中期から長期の反応で60%を下回った。
+- **VAR の区間が LP よりずっと狭いのは、よい知らせではない。** 同じ論文は、その場合は VAR の遅れを、区間の幅が LP と同じくらいになるまで増やすよう勧めている。LP に入れる遅れの数は、補助の VAR を推定して AIC で選ぶ。
+- **標準誤差は簡単になった。** 以前は、残差の系列相関を直す Newey–West の標準誤差が定番だった。遅れを1つ余分に入れておけば、不均一分散に頑健な標準誤差で足りる（Montiel Olea and Plagborg-Møller 2021; Jordà and Taylor 2025）。
+- **パネルの差の差法にも使われる。** Dube, Girardi, Jordà, and Taylor (2025) の LP-DiD は、h 期後までの変化を LP で推定し、比較をまだ処置されていない単位に限る。
+
+## 実データの例：政策金利と景気
+
+`lpirfs` パッケージの `interest_rules_var_data` は、米国の四半期データ（1955年第1四半期〜2003年第1四半期）で、Jordà (2005) が使った。`GDP_gap` は実質 GDP が潜在 GDP を何%上回るか、`Infl` はインフレ率（GDP の連鎖方式の物価指数の変化、年率%）、`FF` は政策金利（フェデラル・ファンド金利、%）である。金利の動きのうち、同じ四半期の景気・インフレ率と過去の3変数で説明できない部分を、ショックとみなす。
+
+```{r}
+data(interest_rules_var_data, package = "lpirfs")
+macro <- data.frame(id = 1L, t = seq_len(nrow(interest_rules_var_data)), interest_rules_var_data)
+vars3 <- c("GDP_gap", "Infl", "FF")
+
+# 遅れの数は、補助の VAR の AIC で選ぶ
+p <- vars::VARselect(macro[vars3], lag.max = 12, type = "const")$selection[["AIC(n)"]]
+p
+```
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+H <- 16
+# f(GDP_gap, 1:H) は1〜H 期後の値、l(x, 1:p) は1〜p 期前の値。H 本の回帰をまとめて行う。
+# 今期の値に p 期前までを加えるので、遅れは VAR(p) に要る数より1つ多く、頑健な標準誤差で足りる
+lp_fit <- function(data) {
+  feols(
+    f(GDP_gap, 1:H) ~ FF + GDP_gap + Infl + l(GDP_gap, 1:p) + l(Infl, 1:p) + l(FF, 1:p),
+    data = data, panel.id = ~ id + t, vcov = "hetero", notes = FALSE
+  )
+}
+lp <- lp_fit(macro)
+lp_est <- sapply(lp, function(m) coef(m)[["FF"]])
+lp_se <- sapply(lp, function(m) se(m)[["FF"]])
+# 比べるための Newey–West の標準誤差（h 期後の回帰では、h 期までの系列相関を許す）
+lp_nw <- sapply(1:H, function(h) se(lp[[h]], vcov = NW(h) ~ id + t)[["FF"]])
+
+# VAR。金利を最後に並べるので、金利だけが動くショックへの反応になる。区間はブートストラップ（200回）
+set.seed(1)
+v4 <- vars::irf(vars::VAR(macro[vars3], p = 4), impulse = "FF", response = "GDP_gap",
+                n.ahead = H, ortho = FALSE, runs = 200)
+v12 <- vars::irf(vars::VAR(macro[vars3], p = 12), impulse = "FF", response = "GDP_gap",
+                 n.ahead = H, ortho = FALSE, runs = 200)
+```
+
+`lpirfs` の `lp_lin()` は、同じ推定を1つの関数で行う。遅れの数に今期の分も数えるので、`lags_endog_lin = p + 1` とすると上の係数と一致する。
+
+## Python
+
+```{python}
+import pandas as pd
+import statsmodels.api as sm
+from statsmodels.tsa.api import VAR
+
+df, p, H = r.macro[r.vars3], int(r.p), int(r.H)
+lags = pd.concat({f"{c}_{k}": df[c].shift(k) for c in df for k in range(1, p + 1)}, axis=1)
+X = sm.add_constant(pd.concat([df, lags], axis=1))
+
+rows = []
+for h in range(1, H + 1):
+    m = sm.OLS(df["GDP_gap"].shift(-h), X, missing="drop")
+    hc = m.fit(cov_type="HC1")
+    nw = m.fit(cov_type="HAC", cov_kwds={"maxlags": h, "use_correction": True})
+    rows.append((h, hc.params["FF"], hc.bse["FF"], nw.bse["FF"]))
+lp_py = pd.DataFrame(rows, columns=["h", "coef", "se_hc1", "se_nw"]).set_index("h")
+print(lp_py.loc[[4, 8, 12, 16]].round(3))
+
+# VAR。irfs[h, 結果, ショック] の並び
+var_py = {k: float(VAR(df).fit(k).irf(H).irfs[8, 0, 2]) for k in (4, 12)}
+print("8四半期後の VAR(4) と VAR(12):", {k: round(v, 3) for k, v in var_py.items()})
+```
+
+係数、頑健な標準誤差、Newey–West の標準誤差、VAR の反応は、どれも R と一致する。
+
+:::
+
+```{r}
+#| include: false
+h0 <- 8 # 主に読む期（2年後）
+width <- function(v) unname(v$Upper$FF[h0 + 1, 1] - v$Lower$FF[h0 + 1, 1])
+v_at <- function(v, h) unname(v$irf$FF[h + 1, 1])
+no_lag <- feols(f(GDP_gap, 8) ~ FF, data = macro, panel.id = ~ id + t, vcov = "hetero", notes = FALSE)
+late <- lp_fit(subset(macro, 1955 + (t - 1) / 4 >= 1983))[[h0]]
+late_hc3 <- summary(late, vcov = "HC3") # 標本のわりに係数が多いので、小標本に強い HC3 も見る
+infl1 <- feols(f(Infl, 1) ~ FF + GDP_gap + Infl + l(GDP_gap, 1:p) + l(Infl, 1:p) + l(FF, 1:p),
+               data = macro, panel.id = ~ id + t, vcov = "hetero", notes = FALSE)
+covers_zero <- function(m) if (abs(coef(m)[["FF"]] / se(m)[["FF"]]) < qnorm(0.975)) "0 を含む" else "0 を含まない"
+lp_py <- reticulate::py$lp_py
+record(
+  "local-projections",
+  method = "ローカル・プロジェクション（LP）",
+  page = "methods/local-projections.html",
+  recent = "Montiel Olea, Plagborg-Møller, Qian, and Wolf (2026, Econometrica)",
+  data = "lpirfs::interest_rules_var_data（米国の四半期、1955〜2003年）",
+  question = "政策金利が1ポイント上がると、2年後の GDP ギャップは何ポイント動くか",
+  estimand = "8四半期後のインパルス応答",
+  estimate = lp_est[[h0]],
+  se = lp_se[[h0]],
+  estimator = "LP（fixest）、金利を最後に置く順序の仮定",
+  lp8 = lp_est[[h0]], lp8_python = lp_py$coef[h0],
+  lp8_se = lp_se[[h0]], lp8_se_python = lp_py$se_hc1[h0],
+  lp8_nw = lp_nw[[h0]], lp8_nw_python = lp_py$se_nw[h0],
+  var4_8 = v_at(v4, h0), var4_8_python = reticulate::py$var_py[["4"]],
+  var12_8 = v_at(v12, h0), var12_8_python = reticulate::py$var_py[["12"]],
+  # いまの推定値の近く（Jordà 2005 に表は無い）。外れたら CI が公開を止める
+  expect = c(-0.77, -0.73)
+)
+```
+
+```{r}
+#| echo: false
+hs <- c(4, 8, 12, 16)
+data.frame(
+  何四半期後 = hs, LP = lp_est[hs], `標準誤差（頑健）` = lp_se[hs], `標準誤差（Newey–West）` = lp_nw[hs],
+  `VAR（遅れ4期）` = v_at(v4, hs), `VAR（遅れ12期）` = v_at(v12, hs), check.names = FALSE
+) |>
+  knitr::kable(digits = 2, row.names = FALSE, caption = "政策金利が1ポイント上がったときの、GDP ギャップの反応（ポイント）")
+```
+
+```{r}
+#| fig-cap: "政策金利が1ポイント上がったときの GDP ギャップの反応。実線と帯が LP と95%区間、破線が VAR と95%区間（ブートストラップ）。左は VAR の遅れが4期、右は12期。LP は左右で同じ。"
+path <- function(v, panel) {
+  rbind(
+    data.frame(panel, series = "LP", h = 1:H, est = lp_est, lo = lp_est - 1.96 * lp_se, hi = lp_est + 1.96 * lp_se),
+    data.frame(panel, series = "VAR", h = 1:H, est = v$irf$FF[-1, 1], lo = v$Lower$FF[-1, 1], hi = v$Upper$FF[-1, 1])
+  )
+}
+irfs <- rbind(path(v4, "VAR の遅れが4期"), path(v12, "VAR の遅れが12期"))
+irfs$panel <- factor(irfs$panel, levels = unique(irfs$panel))
+ggplot(irfs, aes(h, est, colour = series)) +
+  geom_hline(yintercept = 0, linewidth = 0.3) +
+  geom_ribbon(data = subset(irfs, series == "LP"), aes(ymin = lo, ymax = hi), fill = col_main, alpha = 0.15, colour = NA) +
+  geom_line(data = subset(irfs, series == "VAR"), aes(y = lo), linetype = "22", linewidth = 0.4) +
+  geom_line(data = subset(irfs, series == "VAR"), aes(y = hi), linetype = "22", linewidth = 0.4) +
+  geom_line(aes(linetype = series), linewidth = 0.8) +
+  facet_wrap(~panel) +
+  scale_colour_manual(values = c(LP = col_main, VAR = col_second), name = NULL) +
+  scale_linetype_manual(values = c(LP = "solid", VAR = "42"), name = NULL) +
+  labs(x = "利上げからの四半期", y = "GDP ギャップの反応（ポイント）")
+```
+
+LP では、金利が1ポイント上がると、2年後の GDP ギャップは `r round(lp_est[[h0]], 2)` ポイント動く（標準誤差 `r round(lp_se[[h0]], 2)`）。遅れ4期の VAR では `r round(v_at(v4, h0), 2)` にとどまる。四半期データの VAR では、4期の遅れが最もよく使われる（Montiel Olea et al. 2026）。遅れを12期に増やすと `r round(v_at(v12, h0), 2)` になり、LP とほぼ重なる。95%区間の幅も、遅れ4期の VAR の `r sprintf("%.2f", width(v4))` から `r sprintf("%.2f", width(v12))` に広がり、LP の `r sprintf("%.2f", 2 * 1.96 * lp_se[[h0]])` に見合う大きさになる。短い VAR の狭い区間は、モデルの形から来ていた。Jordà (2005) も、同じデータの短い VAR では景気の落ち込みが LP の半分ほどになり、12期の VAR では LP とほぼ重なると報告している。
+
+### この反応を因果効果と読めるか
+
+慎重に読む必要がある。中央銀行は膨大な情報を見て金利を決めるので、少数の変数の遅れを統制しただけでは、将来の景気を見越した利上げが「ショック」に混ざる（Nakamura and Steinsson 2018）。このデータにも、気になる結果が2つある。
+
+- 金利が1ポイント上がったときの、翌四半期のインフレ率の反応は `r sprintf("%+.2f", coef(infl1)[["FF"]])` ポイントである（95%区間は`r covers_zero(infl1)`）。利上げの直後に物価が上がるという推定は price puzzle と呼ばれ、内生性が残っている印とされてきた（Jordà 2005）。
+- 1983年以降（回帰に入るのは `r nobs(late)` 期）に限ると、2年後の GDP ギャップの反応は `r sprintf("%+.2f", coef(late)[["FF"]])` ポイントで、全期間の `r round(lp_est[[h0]], 2)` から大きく変わる。ただし、標本のわりに係数が多く、誤差は大きい。標準誤差は上と同じ計算で `r sprintf("%.2f", se(late)[["FF"]])`、小標本に強い HC3 では `r sprintf("%.2f", se(late_hc3)[["FF"]])` で、HC3 による95%区間は`r covers_zero(late_hc3)`。金融政策の運営が変わったためか、先を見越した利上げが混ざるためかは、この回帰だけでは分けられない。
+
+因果として論じるなら、政策の発表をはさむ30分間の市場金利の変化のような、外から来たと言える動きをショックに使う。ただし、その動きは小さいので、数四半期先の景気への効果を測るには検出力が足りなくなりやすい（Nakamura and Steinsson 2018）。
+
+## ブラウザで試す：遅れを見落としたときの LP と VAR
+
+スライダーを動かすと、ブラウザの中の R（webR）がデータを200回作り直し、6期後の95%区間が本当の値を含んだ割合を数える。ショック s は観察でき、無作為に起きる。y は自分の1期前の値に0.7倍で引きずられ、s は4期後にも、もう一度 y を動かす。この4期遅れの効果を、LP も VAR も見落としている。図は最後の1回で、点線が本当の反応、青が LP と95%区間、オレンジが VAR と95%区間（破線）である。
+
+```{ojs}
+//| echo: false
+viewof miss = Inputs.range([0, 1], {value: 0.3, step: 0.1, label: "見落とした4期遅れの効果"})
+viewof n = Inputs.range([80, 500], {value: 200, step: 20, label: "標本の長さ（期）"})
+```
+
+```{webr}
+#| autorun: true
+#| fig-width: 7
+#| fig-height: 4
+#| input:
+#|   - miss
+#|   - n
+set.seed(1)
+rho <- 0.7; H <- 12; h0 <- 6
+truth <- rho^(0:H) + ifelse(0:H >= 4, miss * rho^(0:H - 4), 0)
+simulate <- function() {
+  s <- rnorm(n + 50); u <- rnorm(n + 50)
+  y <- as.vector(filter(s + miss * c(rep(0, 4), head(s, -4)) + u, rho, "recursive"))
+  data.frame(s = s, y = y)[-(1:50), ]
+}
+# LP: h 期後の y を、今期の s と1期前の y に回帰する（標準誤差は HC1）
+lp <- function(d, h) {
+  i <- 2:(n - h)
+  X <- cbind(d$s[i], 1, d$y[i - 1]); A <- solve(crossprod(X))
+  b <- A %*% crossprod(X, d$y[i + h]); e <- as.vector(d$y[i + h] - X %*% b)
+  c(b[1], sqrt((A %*% crossprod(X * e) %*% A)[1, 1] * length(i) / (length(i) - 3)))
+}
+# VAR: 1期先の動きだけを推定し、h 回くり返して延ばす（標準誤差はデルタ法）
+ar <- function(d, h) {
+  i <- 2:n
+  X <- cbind(d$s[i], d$y[i - 1], 1); A <- solve(crossprod(X))
+  b <- A %*% crossprod(X, d$y[i]); V <- A * sum((d$y[i] - X %*% b)^2) / (length(i) - 3)
+  g <- c(b[2]^h, if (h == 0) 0 else h * b[1] * b[2]^(h - 1), 0)
+  c(b[1] * b[2]^h, sqrt(sum(g * (V %*% g))))
+}
+hit <- replicate(200, {
+  d <- simulate()
+  abs(c(lp(d, h0)[1], ar(d, h0)[1]) - truth[h0 + 1]) < 1.96 * c(lp(d, h0)[2], ar(d, h0)[2])
+})
+cat("6期後の95%区間が本当の値を含んだ割合  LP:", mean(hit[1, ]), "  VAR:", mean(hit[2, ]), "\n")
+
+d <- simulate()
+a <- sapply(0:H, function(h) lp(d, h)); b <- sapply(0:H, function(h) ar(d, h))
+ends <- function(m) cbind(m[1, ] - 1.96 * m[2, ], m[1, ] + 1.96 * m[2, ])
+plot(0:H, truth, type = "l", lty = 3, lwd = 2, xlim = c(0, 13.5), ylim = range(ends(a), ends(b), truth),
+     xlab = "ショックからの期間", ylab = "y の反応")
+polygon(c(0:H, H:0), c(ends(a)[, 1], rev(ends(a)[, 2])), col = "#2a78d633", border = NA)
+matlines(0:H, ends(b), lty = 2, col = "#eb6834")
+lines(0:H, a[1, ], lwd = 2, col = "#2a78d6"); lines(0:H, b[1, ], lwd = 2, col = "#eb6834")
+text(H, a[1, H + 1], "LP", pos = 4); text(H, b[1, H + 1], "VAR", pos = 4)
+```
+
+見落とした効果が0なら、標本が短すぎないかぎり、どちらの区間も95%に近い割合で本当の値を含み、VAR の区間のほうが狭い。0.3にすると、VAR の割合は大きく下がるが、LP はほとんど変わらない。標本を長くすると、VAR の区間はさらに狭くなり、外れたまま割合が0に近づく。
+
+次の Python の例（ブラウザの中の Pyodide）は、処置の時期がずれるパネルに LP を使う LP-DiD である。処置の直前から h 期後までの変化を、処置が始まったかどうかに回帰する。比較をまだ処置されていない単位に限らないと、先に処置された単位の伸びが混ざり、効果を小さく見積もる。
+
+```{pyodide}
+import numpy as np
+import pandas as pd
+import statsmodels.formula.api as smf
+
+growth = 0.5  # 処置を受けてから1期ごとに、効果がこれだけ大きくなる
+rng = np.random.default_rng(1)
+d = pd.DataFrame([(i, t) for i in range(90) for t in range(1, 16)], columns=["id", "t"])
+start = np.where(d["id"] < 40, 5, np.where(d["id"] < 80, 9, 99))  # 5期目、9期目、処置なし
+d["D"] = (d["t"] >= start).astype(int)
+d["y"] = d["id"] / 30 + 0.2 * d["t"] + growth * (d["t"] - start + 1) * d["D"] + rng.normal(0, 0.3, len(d))
+
+g = d.groupby("id")
+d["dD"] = g["D"].diff()  # 処置が始まった期だけ1
+for h in range(5):
+    d["dy"], d["D_h"] = g["y"].shift(-h) - g["y"].shift(1), g["D"].shift(-h)
+    use = d.dropna()
+    clean = use[(use["dD"] == 1) | (use["D_h"] == 0)]  # 比較は、h 期後もまだ処置されていない単位だけ
+    est = [smf.ols("dy ~ dD + C(t)", data=x).fit().params["dD"] for x in (clean, use)]
+    print(f"h={h}  本当の効果: {growth * (h + 1):.1f}  LP-DiD: {est[0]:.2f}  比較を限らない: {est[1]:.2f}")
+```
+
+## 落とし穴
+
+- **遅れを入れないと、LP も頑健ではない。** LP が誤りに強いのは、結果やショックをよく予測する遅れを統制しているときである（Montiel Olea et al. 2026）。上の例で統制をすべて外すと、2年後の反応は `r round(coef(no_lag)[["FF"]], 2)` になる。
+- **点の推定がいつも VAR より正確なわけではない。** LP は偏りが小さい代わりに分散が大きく、反応の曲線もでこぼこになる。平均二乗誤差を小さくしたいだけなら、VAR が勝つことがある（Montiel Olea et al. 2026）。
+- **図の帯は、期ごとの区間である。** 「どこかの期で0と違う」「曲線全体がこの帯に入る」とは読めない。曲線全体について述べるなら、同時信頼区間（sup-t）を使う（Jordà and Taylor 2025）。
+- **標本が短く、変数の持続性が強いと偏る。** 水準のまま推定した LP の反応は、小さい標本では本当より小さく出やすい。結果を「h 期後 − 1期前」の差にし、統制する1期前の値も水準から前期との差に替えると、偏りはかなり減る（Jordà and Taylor 2025）。結果だけを差にして1期前の水準を統制に残すと、係数は元の回帰と変わらない。
+- **パネルでは、比較の単位を選ぶ。** 処置の時期がずれるとき、処置済みの単位を比較に残すと、二元固定効果と同じ種類の偏りが出る（Dube, Girardi, Jordà, and Taylor 2025）。
+
+## 参考文献
+
+- Dube, A., Girardi, D., Jordà, Ò., & Taylor, A. M. (2025). A local projections approach to difference-in-differences. *Journal of Applied Econometrics*, 40(7), 741–758.
+- Jordà, Ò. (2005). Estimation and inference of impulse responses by local projections. *American Economic Review*, 95(1), 161–182.
+- Jordà, Ò., & Taylor, A. M. (2025). Local projections. *Journal of Economic Literature*, 63(1), 59–110.
+- Montiel Olea, J. L., & Plagborg-Møller, M. (2021). Local projection inference is simpler and more robust than you think. *Econometrica*, 89(4), 1789–1823.
+- Montiel Olea, J. L., Plagborg-Møller, M., Qian, E., & Wolf, C. K. (2026). Double robustness of local projections and some unpleasant VARithmetic. *Econometrica*, 94(4), 1313–1343.
+- Nakamura, E., & Steinsson, J. (2018). Identification in macroeconomics. *Journal of Economic Perspectives*, 32(3), 59–86.
+- Plagborg-Møller, M., & Wolf, C. K. (2021). Local projections and VARs estimate the same impulse responses. *Econometrica*, 89(2), 955–980.

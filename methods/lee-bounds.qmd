@@ -1,0 +1,318 @@
+---
+title: "結果が一部の人でしか見えないとき：Lee の境界"
+subtitle: "処置で観察されるかどうかが変わる標本から、効果の上限と下限を出す"
+format: live-html
+engine: knitr
+---
+
+{{< include ../_extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| include: false
+source("R/setup.R")
+```
+
+## 何を推定するか
+
+賃金は、働いている人でしか観察されない。職業訓練が就業も変えるなら、訓練を無作為に割り当てた実験でも、働いている人どうしの賃金の差は訓練の効果にならない。訓練のおかげで働き始めた人が処置群にだけ混ざり、比べる顔ぶれが変わるからである。調査に答えた人だけで結果が分かる場合や、途中で追跡できなくなる場合も同じ問題になる。
+
+推定するのは、**処置があってもなくても結果が観察される人**の平均処置効果である。結果が観察されるかを $S$、処置を受けたときと受けないときの $S$ を $S(1)$、$S(0)$ と書くと、次の量になる。
+
+$$
+E[\,Y(1) - Y(0) \mid S(1) = S(0) = 1\,]
+$$
+
+この効果は1つの値には決まらない。Lee (2009) は、処置群で余分に観察された割合だけ、結果の上の端か下の端を切り落とし、効果の下限と上限を出す。
+
+$$
+p = 1 - \frac{P(S = 1 \mid D = 0)}{P(S = 1 \mid D = 1)}
+$$
+
+処置群で観察された人のうち、割合 $p$ は処置のおかげで観察された人である。その全員が結果の上位 $p$ を占めていたと考えて切ると、効果の下限になる。下位 $p$ を切ると上限になる。
+
+## 識別の仮定
+
+- **無作為割り当て**：処置の割り当ては、結果と $S$ の潜在的な値と独立である。
+- **単調性**：処置が $S$ を動かす向きは、全員で同じである。処置のおかげで観察される人がいるなら、処置のせいで観察されなくなる人はいない。
+- 観察されるかどうかだけを動かす変数（除外制約）も、結果の取りうる範囲の仮定も要らない（Lee 2009）。上下限は、この仮定とデータから言える最も狭いもの（鋭い境界）になる。
+
+## 最近の論文で変わったこと
+
+- **単調性の向きが、共変量によって違ってよくなった。** Semenova (2025) は、共変量の値ごとに向きがそろっていればよい（条件付きの単調性）として上下限を作り直し、機械学習で選んだ多くの共変量も使えるようにした。Lee (2009) が使った職業訓練の実験では、訓練が就業を増やす層と減らす層が見つかり、全員で向きが同じとは言いにくい。90週目の賃金では、Lee の上下限はほぼ1点（同論文の計算で約0.05）につぶれるが、条件付きの単調性の下では0をまたぐ。
+- **処置が観察の有無をまったく動かさない層があると、通常の標準誤差が使えない。** 共変量で人を層に分けると、処置を受けても観察される確率が変わらない層がありうる。Heiler, Kaufmann, and Veliyev (2026) は、そうした層の人が1人もいないときに限り、鋭い上下限に通常の漸近理論（標準誤差と正規近似）が使えることを示した。確率が等しいところで、切る群が処置群から比較群に入れ替わり、上下限の式が折れ曲がるからである。割り当てられても訓練に参加しない人がいる実験では、こうした層が大きくなりやすい。
+- **折れ曲がりを、外側から滑らかにならす。** 同論文は、鋭い上下限を必ず含む少し広い上下限を滑らかな関数で作り、それに標準誤差を付ける。区間は広めになるが、効果を含む確率は保たれる。208週目の時給（対数）では −0.005〜0.113 で、Lee (2009) の −0.019〜0.093 に近い。
+- **処置のおかげで観察される人の効果にも、上下限が付く。** 同論文は、処置で $S$ が変わる人の効果も扱う。ただし、結果の取りうる範囲に限りがなければ、上下限は意味のある値にならない。
+
+## 実データの例：職業訓練と、働いている人の稼ぎ
+
+`causalweight` パッケージの `JC` は、米国の Job Corps（恵まれない若者への職業訓練）の無作為割り当て実験（Schochet, Burghardt, and McConnell 2008）のデータで、欠測のある人を除いた9,240人が入っている。処置は訓練への割り当て（`assignment`）である。割り当てられても参加しない人がいるので、参加の効果ではなく、割り当ての効果を推定する。
+
+結果は、割り当てから4年目の週あたりの稼ぎ（`earny4`、ドル）の対数で、稼ぎが0の人では定義できない。Lee (2009) の結果は208週目の時給なので、値は比べられない。週あたりの稼ぎには、働いた時間の違いも入る。
+
+```{r}
+data(JC, package = "causalweight")
+JC$works <- JC$earny4 > 0
+aggregate(cbind(割り当て確率 = assignment, 稼ぎがある割合 = works) ~ female, data = JC, FUN = mean)
+```
+
+割り当ての確率が男女で違う（`female` が1なら女性）。この実験は、性別・割り当ての時期・寮に入る見込みなどで割り当ての確率を変えていて（Heiler et al. 2026）、Lee (2009) は設計の重みで補正した。`JC` にはその重みが無い。そこで、男女別に上下限を計算し、どちらでも稼ぎがある人の数で重みを付けて平均する。性別のほかの違いと、調査に答えなかった人の影響は補正できていない。
+
+### 上下限を計算する
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+lee_bounds <- function(y, s, d) {
+  q1 <- mean(s[d == 1])
+  q0 <- mean(s[d == 0])
+  # 比較群の方が観察されやすければ、群と符号を入れ替えて、比較群の端を切る
+  if (q1 < q0) return(lee_bounds(-y, s, 1 - d))
+  p <- 1 - q0 / q1
+  y1 <- y[d == 1 & s]
+  y0 <- y[d == 0 & s]
+  cut <- quantile(y1, c(1 - p, p), type = 1, names = FALSE) # 経験分布の逆関数
+  low <- y1[y1 <= cut[1]]
+  high <- y1[y1 >= cut[2]]
+  # Lee (2009) の式：切ったあとの平均、比較群の平均、分位点と p の推定の誤差
+  se <- function(kept, cut) {
+    sqrt(var(kept) / length(kept) + var(y0) / length(y0) + (cut - mean(kept))^2 *
+      (p / (1 - p) / length(y1) + (1 - q1) / (q1 * sum(d == 1)) + (1 - q0) / (q0 * sum(d == 0))))
+  }
+  c(always = q0, trim = p, simple = mean(y1) - mean(y0),
+    lower = mean(low) - mean(y0), upper = mean(high) - mean(y0),
+    se_simple = sqrt(var(y1) / length(y1) + var(y0) / length(y0)),
+    se_lower = se(low, cut[1]), se_upper = se(high, cut[2]))
+}
+
+# 男女別に計算し、どちらでも観察される人の数で重みを付けて平均する
+bounds_by_sex <- function(earnings) {
+  y <- log(earnings) # 稼ぎが0なら -Inf になり、観察されない人として扱う
+  cells <- sapply(0:1, \(g) {
+    i <- JC$female == g
+    lee_bounds(y[i], is.finite(y[i]), JC$assignment[i])
+  })
+  w <- as.vector(prop.table(table(JC$female) * cells["always", ]))
+  pooled <- drop(cells %*% w)
+  se <- c("se_simple", "se_lower", "se_upper")
+  pooled[se] <- sqrt(drop(cells[se, ]^2 %*% w^2)) # 重みの標本誤差は小さいので無視する
+  cbind(男性 = cells[, 1], 女性 = cells[, 2], 全体 = pooled)
+}
+year4 <- bounds_by_sex(JC$earny4)
+round(year4, 4)
+```
+
+## Python
+
+```{python}
+import numpy as np
+
+df = r.JC
+female = df["female"].to_numpy() == 1
+
+def lee_bounds(y, s, d):
+    q1, q0 = s[d == 1].mean(), s[d == 0].mean()
+    if q1 < q0:
+        return lee_bounds(-y, s, 1 - d)
+    p = 1 - q0 / q1
+    y1, y0 = y[(d == 1) & s], y[(d == 0) & s]
+    # R の quantile(type = 1) と同じ、経験分布の逆関数
+    top, bottom = np.quantile(y1, [1 - p, p], method="inverted_cdf")
+    return q0, y1[y1 <= top].mean() - y0.mean(), y1[y1 >= bottom].mean() - y0.mean()
+
+s = df["earny4"].to_numpy() > 0
+y = np.log(df["earny4"].where(s, 1).to_numpy())
+d = df["assignment"].to_numpy()
+cells = np.array([lee_bounds(y[g], s[g], d[g]) for g in (~female, female)])
+w = np.array([(~female).sum(), female.sum()]) * cells[:, 0]
+lower, upper = (w @ cells[:, 1:] / w.sum()).tolist()
+print(f"下限 {lower:.4f}  上限 {upper:.4f}")
+```
+
+分位点の定義をそろえると、上下限は R の値と一致する。
+
+:::
+
+```{r}
+#| include: false
+# 効果そのものを95%の確率で含む区間（Imbens and Manski 2004）
+im_ci <- function(b) {
+  width <- (b["upper"] - b["lower"]) / max(b["se_lower"], b["se_upper"])
+  crit <- uniroot(\(z) pnorm(z + width) - pnorm(-z) - 0.95, c(0, 5), tol = 1e-10)$root
+  unname(c(b["lower"] - crit * b["se_lower"], b["upper"] + crit * b["se_upper"]))
+}
+all4 <- year4[, "全体"]
+ci4 <- im_ci(all4)
+f3 <- function(x) sub("-", "−", sprintf("%.3f", x))
+range_text <- function(x) sprintf("%s〜%s", f3(x[1]), f3(x[2]))
+covers_zero <- function(x) if (x[1] < 0 && x[2] > 0) "0 を含む" else "0 を含まない"
+record(
+  "lee-bounds",
+  method = "Lee の境界（標本選択）",
+  page = "methods/lee-bounds.html",
+  data = "causalweight::JC（Job Corps の実験、9,240人）",
+  question = "職業訓練への割り当ては、4年目に働いている人の週の稼ぎ（対数）を増やしたか",
+  estimand = "働いた人どうしの単純な差",
+  estimate = unname(all4["simple"]),
+  se = unname(all4["se_simple"]),
+  ci = ci4,
+  ci_label = "どちらでも働く人の効果の95%区間",
+  estimator = sprintf("単純な差は効果にならない。どちらでも働く人の効果の Lee の上下限は %s", range_text(all4[c("lower", "upper")])),
+  recent = "Heiler, Kaufmann, and Veliyev (2026, J. Econometrics)",
+  lower = unname(all4["lower"]),
+  lower_python = reticulate::py$lower,
+  upper = unname(all4["upper"]),
+  upper_python = reticulate::py$upper,
+  # 平均と分位点だけで決まるので、いまの推定値（0.064）の近く。外れたら CI が公開を止める
+  expect = c(0.063, 0.066)
+)
+```
+
+```{r}
+#| echo: false
+options(knitr.kable.NA = "")
+rates <- aggregate(works ~ assignment + female, data = JC, FUN = mean)$works
+data.frame(
+  ` ` = c("男性", "女性", "全体"),
+  `稼ぎがある割合（比較群）` = c(rates[c(1, 3)], NA),
+  `稼ぎがある割合（処置群）` = c(rates[c(2, 4)], NA),
+  `切る割合` = c(year4["trim", 1:2], NA),
+  `単純な差` = year4["simple", ],
+  `下限` = year4["lower", ],
+  `上限` = year4["upper", ],
+  `95%区間` = apply(year4, 2, \(b) range_text(im_ci(b))),
+  check.names = FALSE
+) |>
+  knitr::kable(digits = 3, row.names = FALSE)
+```
+
+稼ぎがある人どうしの単純な差は `r f3(all4["simple"])` で、約 `r round(100 * all4["simple"])`% 多い（対数の差なので近似）。Lee の上下限は `r range_text(all4[c("lower", "upper")])` になる。4年目に稼ぎがある人は、訓練に割り当てられた群で男性は `r sprintf("%.1f", 100 * (rates[2] - rates[1]))` ポイント、女性は `r sprintf("%.1f", 100 * (rates[4] - rates[3]))` ポイント多い。この差の分だけ端を切るので、差が大きい女性の方が上下限は広い。
+
+95%区間は `r range_text(ci4)` で、`r covers_zero(ci4)`。この区間は、上下限の全体ではなく、効果そのものを95%の確率で含む。上下限の全体を含む区間より、ふつう短い（Imbens and Manski 2004）。
+
+### 上下限が狭いことと、正確なこと
+
+```{r}
+#| fig-cap: "割り当てから2〜4年目の、働いている人の週の稼ぎ（対数）への効果。太い線は Lee の上下限、細い線はその95%区間、点は単純な差。"
+years <- do.call(rbind, lapply(2:4, function(yr) {
+  b <- bounds_by_sex(JC[[paste0("earny", yr)]])
+  data.frame(year = yr, group = colnames(b), t(b), ci = t(apply(b, 2, im_ci))) # ci.1 と ci.2 が区間の両端
+}))
+ggplot(years, aes(factor(year), simple)) +
+  geom_hline(yintercept = 0, linewidth = 0.3) +
+  geom_linerange(aes(ymin = ci.1, ymax = ci.2), linewidth = 0.5, colour = col_main) +
+  geom_linerange(aes(ymin = lower, ymax = upper), linewidth = 3.5, colour = col_main, alpha = 0.45) +
+  geom_point(size = 2, colour = col_second) +
+  facet_wrap(~factor(group, c("全体", "男性", "女性"))) +
+  labs(x = "割り当てからの年数", y = "週の稼ぎ（対数）への効果")
+```
+
+```{r}
+#| include: false
+men2 <- with(JC[JC$female == 0, ], tapply(earny2 > 0, assignment, mean))
+men2_n <- table(JC$assignment[JC$female == 0])
+men2_diff <- 100 * (men2[["1"]] - men2[["0"]])
+men2_se <- 100 * sqrt(sum(men2 * (1 - men2) / men2_n))
+width <- function(yr, g) with(years[years$year == yr & years$group == g, ], c(bounds = upper - lower, ci = ci.2 - ci.1))
+# 下の説明の前提。データが変わって崩れたら止める
+stopifnot(abs(men2_diff) < men2_se, width(2, "男性")["bounds"] < width(4, "男性")["bounds"],
+          width(2, "男性")["ci"] > width(4, "男性")["ci"])
+```
+
+2年目は、男女とも稼ぎがある割合の差がほとんど無い。切る割合が小さいので、男性の上下限の幅は `r f3(width(2, "男性")["bounds"])` しかない。しかし95%区間の幅は `r f3(width(2, "男性")["ci"])` で、上下限がもっと広い4年目の `r f3(width(4, "男性")["ci"])` より広い。
+
+上下限の幅が示すのは、観察されない人がいることによる不確かさだけで、標本誤差は入らない。しかも2年目の男性では、稼ぎがある割合の差は `r sub("-", "−", sprintf("%.1f", men2_diff))` ポイントで、標準誤差の `r sprintf("%.1f", men2_se)` ポイントより小さい。どちらの群の端を切るかも、標本しだいで入れ替わる。Heiler et al. (2026) が問題にしたのは、このように観察されやすさが処置で変わらないところで、ここに描いた2年目の95%区間も、そのまま信じられない。
+
+## ブラウザで試す：端を切って上下限を作る
+
+スライダーを動かすと、ブラウザの中の R（webR）がデータを作り直す。既定の設定では、処置のおかげで観察されるのは、もともと結果が低めの人である。その人たちが処置群に加わるので、単純な差は本当の効果より小さく出る。上下限は本当の効果をはさむ。「観察されやすさ」を負にすると、比較群の端を切る形に入れ替わる。0に近づけると、上下限はほとんど1点になり、標本誤差だけで本当の効果を外すことがある。
+
+```{ojs}
+//| echo: false
+viewof effect = Inputs.range([-0.5, 1], {value: 0.3, step: 0.05, label: "本当の効果"})
+viewof shift = Inputs.range([-0.8, 0.8], {value: 0.4, step: 0.05, label: "処置が動かす観察されやすさ"})
+```
+
+```{webr}
+#| autorun: true
+#| fig-width: 7
+#| fig-height: 4
+#| input:
+#|   - effect
+#|   - shift
+set.seed(5)
+n <- 5000
+d <- rbinom(n, 1, 0.5)
+a <- rnorm(n)                            # 能力。結果と、観察されやすさの両方を決める
+s <- a + rnorm(n) + shift * d > -0.4     # 結果が観察されるか
+y <- a + effect * d + rnorm(n, sd = 0.5)
+
+q <- c(mean(s[d == 0]), mean(s[d == 1]))
+p <- 1 - min(q) / max(q)
+more <- if (q[2] >= q[1]) 1 else 0       # 観察されやすい方の群を切る
+big <- y[d == more & s]
+cuts <- quantile(big, c(p, 1 - p), type = 1)
+other <- mean(y[d != more & s])
+sgn <- if (more == 1) 1 else -1
+b <- sort(sgn * (c(mean(big[big <= cuts[2]]), mean(big[big >= cuts[1]])) - other))
+cat(sprintf("観察される割合: 比較群 %.1f%%  処置群 %.1f%%  切る割合: %.1f%%\n", 100 * q[1], 100 * q[2], 100 * p))
+cat(sprintf("本当の効果: %.2f  単純な差: %.3f  Lee の上下限: %.3f〜%.3f\n",
+            effect, sgn * (mean(big) - other), b[1], b[2]))
+
+h <- hist(big, breaks = 60, plot = FALSE)
+plot(h, main = "", col = ifelse(h$mids < cuts[1] | h$mids > cuts[2], "#eb6834", "#2a78d6"), border = "white",
+     ylim = c(0, 1.15 * max(h$counts)),
+     xlab = if (more == 1) "処置群で観察された結果" else "比較群で観察された結果", ylab = "人数")
+ends <- c("この端を切ると上限", "この端を切ると下限")
+if (more == 0) ends <- rev(ends)
+text(min(h$breaks), 1.08 * max(h$counts), ends[1], adj = 0, col = "#eb6834")
+text(max(h$breaks), 1.08 * max(h$counts), ends[2], adj = 1, col = "#eb6834")
+```
+
+Python（ブラウザの中の Pyodide）では、単調性の向きが群で逆の場合を試す。群 A では処置で観察される人が増え、群 B では減る。全体では打ち消し合うので、群を無視した上下限はとても狭くなり、本当の効果を外す。群ごとに計算して平均すると、本当の効果をはさむ。数字を書き換えて「Run Code」を押す。
+
+```{pyodide}
+import numpy as np
+
+effect, shift = 0.2, 0.5  # 本当の効果と、処置が観察されやすさを動かす大きさ（群 A は +、群 B は −）
+rng = np.random.default_rng(5)
+n = 20000
+b = rng.integers(0, 2, n)  # 0 なら群 A、1 なら群 B（もともと結果が高い）
+d = rng.integers(0, 2, n)
+a = rng.normal(size=n)
+s = a + rng.normal(size=n) + shift * d * (1 - 2 * b) > -0.4
+y = a + 1.0 * b + effect * d + rng.normal(0, 0.5, n)
+
+def lee_bounds(y, s, d):
+    q1, q0 = s[d == 1].mean(), s[d == 0].mean()
+    if q1 < q0:
+        return lee_bounds(-y, s, 1 - d)
+    p = 1 - q0 / q1
+    y1, y0 = y[(d == 1) & s], y[(d == 0) & s]
+    top, bottom = np.quantile(y1, [1 - p, p], method="inverted_cdf")
+    return np.array([q0, y1[y1 <= top].mean() - y0.mean(), y1[y1 >= bottom].mean() - y0.mean()])
+
+_, lo, hi = lee_bounds(y, s, d)
+print(f"本当の効果: {effect}")
+print(f"群を無視した上下限:     {lo:.3f} 〜 {hi:.3f}")
+cells = np.array([lee_bounds(y[b == g], s[b == g], d[b == g]) for g in (0, 1)])
+w = np.array([(b == 0).sum(), (b == 1).sum()]) * cells[:, 0]
+lo, hi = w @ cells[:, 1:] / w.sum()
+print(f"群ごとに計算した上下限: {lo:.3f} 〜 {hi:.3f}")
+```
+
+## 落とし穴
+
+- **上下限が狭いのは、効果が正確に分かった印ではない。** 観察される割合の差がたまたま0に近いと、上下限はつぶれる。Lee (2009) も、差が0に近いと通常の近似が悪くなると注意し、切らない差の信頼区間も報告して、2つを合わせた区間を使う控えめな方法を挙げている。
+- **単調性は、結果・処置・観察の有無だけからは検定できない。** 共変量があれば手がかりは得られる。ある群では処置で観察が増え、別の群では減るなら、全員で向きが同じという仮定に反する（Lee 2009; Semenova 2025）。
+- **対象は、どちらでも観察される人だけである。** 処置のおかげで観察された人の効果も、全員の平均処置効果も、この上下限からは分からない（Lee 2009）。どんな人がどれだけいるかを、上下限と一緒に示す。
+- **割り当ての確率が層で違う実験では、重みか層別が要る。** このデータで男女を分けずに計算すると、上下限は `r range_text(with(JC, lee_bounds(log(earny4), works, assignment))[c("lower", "upper")])` に下がる。稼ぎの低い女性が処置群に多いからである。
+
+## 参考文献
+
+- Heiler, P., Kaufmann, A., & Veliyev, B. (2026). Treatment evaluation at the intensive and extensive margins. *Journal of Econometrics*, 258, 106344.
+- Imbens, G. W., & Manski, C. F. (2004). Confidence intervals for partially identified parameters. *Econometrica*, 72(6), 1845–1857.
+- Lee, D. S. (2009). Training, wages, and sample selection: Estimating sharp bounds on treatment effects. *Review of Economic Studies*, 76(3), 1071–1102.
+- Schochet, P. Z., Burghardt, J., & McConnell, S. (2008). Does Job Corps work? Impact findings from the National Job Corps Study. *American Economic Review*, 98(5), 1864–1886.
+- Semenova, V. (2025). Generalized Lee bounds. *Journal of Econometrics*, 251, 106055.

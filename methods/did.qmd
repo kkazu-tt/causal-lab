@@ -209,6 +209,8 @@ print(f"本当の効果: {effect}  DID の推定値: {est:.3f}  偏り: {est - e
 - **標準誤差は、処置が割り当てられた単位でクラスターする。** 年ごとの相関を無視すると、標準誤差が小さく出すぎる（Bertrand, Duflo, and Mullainathan 2004）。どの単位でクラスターするかは、処置の割り当てと標本の抜き出し方で決まる（Abadie, Athey, Imbens, and Wooldridge 2023）。この例では州で、郡でクラスターすると上のとおり小さく出る。
 - **並行トレンドは結果の測り方に依存する。** 対数で成り立てば水準では成り立たないのが普通で、どちらの尺度で仮定するかを先に決める（Roth and Sant'Anna 2023）。
 
+最近の論文をもとにした続き：[段階的に始まる処置の DID](did-staggered.qmd)、[処置の強さが連続な DID](did-continuous.qmd)、[反事実を予測するパネルの推定](panel-counterfactual.qmd)。
+
 ## 参考文献
 
 - Abadie, A., Athey, S., Imbens, G. W., & Wooldridge, J. M. (2023). When should you adjust standard errors for clustering? *Quarterly Journal of Economics*, 138(1), 1–35.

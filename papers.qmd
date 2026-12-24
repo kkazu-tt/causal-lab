@@ -1,0 +1,33 @@
+---
+title: "新着の論文"
+subtitle: "主要誌に最近載った論文から、このサイトの手法を使う・論じるものを毎週集める"
+---
+
+```{r}
+#| include: false
+feed <- jsonlite::fromJSON("_papers.json")
+esc <- htmltools::htmlEscape
+# 本数の多い手法から並べる
+feed$topics <- feed$topics[order(-table(factor(feed$papers$topic, feed$topics$name))), ]
+```
+
+計量政治・計量経済の主要17誌に、直近90日で載った論文のうち、題名か要旨に手法の名前が出てくるものを、機械で手法ごとに分けた一覧である。いまは `r nrow(feed$papers)` 本ある（取得日 `r feed$fetched`）。サイトを作り直すたびに取り直す。
+
+言葉が当たったかだけで分けているので、手法を主に論じる論文も、使っているだけの論文も入る。要旨が公開されていない雑誌（*Journal of Politics*、*Journal of Political Economy*、*Journal of Econometrics*、*Journal of Business & Economic Statistics*）は題名だけで分けるので、漏れやすい。内容の要約や評価ではない。
+
+```{r}
+#| output: asis
+#| echo: false
+for (i in seq_len(nrow(feed$topics))) {
+  p <- feed$papers[feed$papers$topic == feed$topics$name[i], ]
+  if (!nrow(p)) next
+  cat(sprintf("\n## %s\n\n[この手法のページを開く](methods/%s.qmd)\n\n```{=html}\n<ul>\n", feed$topics$name[i], feed$topics$page[i]))
+  cat(sprintf(
+    '<li><a href="https://doi.org/%s">%s</a><br>%s、%s</li>\n',
+    esc(p$doi, attribute = TRUE), esc(p$title), esc(p$journal), p$date
+  ), sep = "")
+  cat("</ul>\n```\n")
+}
+```
+
+書誌は [Crossref](https://www.crossref.org) の公開データによる。日付は DOI が登録された日で、巻号の日付とは違うことがある。

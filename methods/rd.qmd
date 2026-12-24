@@ -183,6 +183,8 @@ print(f"帯域 {h}: 推定値 {est:.2f}（本当の効果 {tau}）、使った�
 - **MSE 最適の帯域で、通常の信頼区間を使わない。** その帯域では偏りが残るので、通常の区間は狭すぎる。偏りを補正し、その不確実さも含めた頑健な信頼区間を使う（Calonico, Cattaneo, and Titiunik 2014）。
 - **推定値は閾値での局所的な効果である。** この例なら接戦の選挙についての効果で、大差の選挙にそのまま当てはまるとは言えない。
 
+最近の論文をもとにした続き：[境界の RD](rd-boundary.qmd)。
+
 ## 参考文献
 
 - Calonico, S., Cattaneo, M. D., & Titiunik, R. (2014). Robust nonparametric confidence intervals for regression-discontinuity designs. *Econometrica*, 82(6), 2295–2326.

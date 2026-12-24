@@ -1,0 +1,279 @@
+---
+title: "観察されない交絡への感度分析"
+subtitle: "見落とした交絡がどれだけ強ければ結論が変わるかを、数字で示す"
+format: live-html
+engine: knitr
+---
+
+{{< include ../_extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| include: false
+source("R/setup.R")
+library(sensemakr)
+```
+
+## 何を推定するか
+
+観察データの回帰で処置の効果を推定したあと、観察されない交絡 $U$ があったら推定値がどれだけ動くかを調べる。感度分析は、効果を推定し直す方法ではない。「$U$ がどれだけ強ければ結論が変わるか」を示す方法である。
+
+$U$ を入れない回帰（短い回帰）の係数を $\hat\theta_s$、$U$ も入れた回帰（長い回帰）の係数を $\hat\theta$ とする。その差が欠落変数バイアスで、線形回帰では次の大きさになる（Cinelli and Hazlett 2020）。
+
+$$
+|\hat\theta_s - \hat\theta| = \sqrt{R^2_{Y \sim U \mid D, X} \cdot \frac{R^2_{D \sim U \mid X}}{1 - R^2_{D \sim U \mid X}}} \times \frac{\mathrm{sd}(Y \text{ の残差})}{\mathrm{sd}(D \text{ の残差})}
+$$
+
+$R^2_{D \sim U \mid X}$ は、共変量 $X$ で説明できずに残った処置 $D$ のばらつきのうち、$U$ が説明する割合である。$R^2_{Y \sim U \mid D, X}$ は、結果 $Y$ について同じことを測る。残差の標準偏差はデータから分かる。分からないのは2つの $R^2$ だけなので、そこに値を仮定する。
+
+## 識別の仮定
+
+- **$U$ まで入れれば無交絡になる**：$X$ と $U$ をそろえれば、処置の割り当ては結果の潜在的な値と独立になる。$X$ だけで足りるとは仮定しない。
+- **$U$ の強さの上限**：2つの $R^2$ の上限は、データからは分からない。分析者が、処置の割り当てについての知識から決めて、理由を説明する。
+- **$U$ の数や形は問わない**：$U$ が複数あっても、非線形に効いても、上の式はバイアスの上限になる（Cinelli and Hazlett 2020）。
+
+## 最近の論文で変わったこと
+
+- **線形回帰の外でも、同じ形の式が使える。** Chernozhukov, Cinelli, Newey, Sharma, and Syrgkanis (2026) は、平均処置効果（ATE）や ATT、連続の処置の平均的な限界効果について、バイアス（$U$ を入れた値から、入れない値を引いた差）が $\rho \, C_Y \, C_D \, S$ と書けることを示した。$S$ はデータから推定できる。$C_Y$ と $C_D$ は $U$ の結果側と処置側の強さ、$\rho$ は、$U$ を落としたことで結果の予測に出る誤差と、処置の側の重みに出る誤差の相関である。線形回帰の式は、この特別な場合になる。
+- **処置側の強さの測り方は、推定する量で変わる。** 線形回帰では残差のばらつきを説明する割合だが、二値の処置の ATE では、処置の予測の精度 $1 / \mathrm{Var}(D \mid X)$ の平均が $U$ で何割増えるかになる。よく使われる周辺感度モデルは、処置のオッズが誰についても $\Lambda$ 倍までしか変わらないと仮定する。同論文は、これがバイアスの上限を出すのに必要な仮定より強いと指摘する。$\Lambda$ の仮定を置くなら、鋭い（これ以上狭められない）上下限の推定量を Dorn, Guo, and Kallus (2025) が示している。
+- **機械学習で推定した効果にも、標本誤差を含めた上下限が付く。** これまでの手順は、回帰表の数字から計算するものだった。新しい論文は、交差適合（標本を分け、別の部分で学習した予測を使う）で $\hat\theta_s$ と $S$ を推定し、上下限の信頼限界まで出す（R の `dml.sensemakr`（GitHub で配布）、Python の `DoubleML`）。次に見る robustness value も、この信頼限界で定義し直している。
+- **Oster (2019) の $\delta$ だけでは、符号の頑健さは分からない。** $\delta$ は「観察されない変数による選択が、観察された変数による選択の何倍か」を表すとされ、効果がちょうど0になる値が報告されてきた。Masten and Poirier (2026) は、推定値の動く幅に制限を置かなければ、符号が逆になるのに要る $\delta$ は必ず1以下で、効果が0になる $\delta$ よりずっと小さいことがあると示した。このページの $R^2$ の測り方では、2つは一致する。
+
+## 実データの例：ダルフールの暴力の被害と平和への態度
+
+`sensemakr` パッケージの `darfur` は、チャド東部に逃れたダルフールの難民1,276人への調査である（Hazlett 2020）。処置は、おもに2003〜2004年の村への攻撃で本人が負傷したか（`directlyharmed`）、結果は平和に前向きな態度の指標（`peacefactor`、0〜1）である。Cinelli and Hazlett (2020) の例と同じ回帰を使う。
+
+この例では、村の中での攻撃はおおむね無差別で、例外は女性が狙われたことだと考える。そこで村と性別をそろえ、年齢・職業・投票の経験・世帯の人数も入れる。それでも、村の中心に住んでいた人ほど爆撃を受けやすく、態度も違った、といった交絡は残りうる。
+
+```{r}
+data(darfur, package = "sensemakr")
+darfur$peacefactor <- as.numeric(darfur$peacefactor) # 1列の行列で入っているので、ベクトルにする
+c(人数 = nrow(darfur), 負傷した人 = sum(darfur$directlyharmed), 村の数 = length(unique(darfur$village)))
+```
+
+### 結論を変えるのに要る交絡の強さ
+
+**robustness value（RV）** は、$U$ が処置と結果の両方の残りのばらつきを同じ割合だけ説明するとき、推定値を0にするのに要る割合である。女性ダミー `female` を物差しにして、「性別の $k$ 倍の強さの交絡」があったときの推定値も出す。バイアスの向きはデータから分からないので、推定値を小さくする向きに働くと仮定する。
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+fit <- lm(
+  peacefactor ~ directlyharmed + village + female + age +
+    farmer_dar + herder_dar + pastvoted + hhsize_darfur,
+  data = darfur
+)
+sens <- sensemakr(fit, treatment = "directlyharmed", benchmark_covariates = "female", kd = 1:3)
+
+stats <- sens$sensitivity_stats
+bounds <- sens$bounds # 性別の1〜3倍の強さの交絡と、そのときの推定値
+unlist(stats[c("estimate", "se", "r2yd.x", "rv_q", "rv_qa")])
+```
+
+## Python
+
+```{python}
+import numpy as np
+import statsmodels.formula.api as smf
+from scipy import stats
+
+df = r.darfur
+df["village"] = df["village"].astype(str)
+controls = "C(village) + female + age + farmer_dar + herder_dar + pastvoted + hhsize_darfur"
+fit = smf.ols(f"peacefactor ~ directlyharmed + {controls}", data=df).fit()
+est, t, dof = fit.params["directlyharmed"], fit.tvalues["directlyharmed"], fit.df_resid
+
+def robustness_value(f):
+    return (np.sqrt(f**4 + 4 * f**2) - f**2) / 2 if f > 0 else 0.0
+
+f = abs(t) / np.sqrt(dof)
+rv = robustness_value(f)  # 推定値が0になる
+rv_alpha = robustness_value(f - stats.t.ppf(0.975, dof - 1) / np.sqrt(dof - 1))  # 95%区間が0に届く
+
+# 欠落変数バイアスの式。S は、結果と処置それぞれの残差の大きさの比
+d_resid = smf.ols(f"directlyharmed ~ {controls}", data=df).fit().resid
+S = np.sqrt((fit.resid**2).sum() / (d_resid**2).sum())
+r2d, r2y = r.bounds["r2dz.x"], r.bounds["r2yz.dx"]  # 性別の1〜3倍の強さ
+adjusted = est - S * np.sqrt(r2y * r2d / (1 - r2d))
+print(f"推定値 {est:.4f}  RV {rv:.4f}  RV（有意水準5%） {rv_alpha:.4f}")
+print("性別の1〜3倍の交絡で調整した推定値:", adjusted.round(4).tolist())
+```
+
+RV と調整後の推定値は、`sensemakr` の値と一致する。RV は t 値と自由度だけ、調整後の推定値は元の推定値・残差・2つの $R^2$ だけで決まる。「性別の1〜3倍」に当たる $R^2$ は、`sensemakr` が計算した値を渡した。
+
+:::
+
+```{r}
+#| include: false
+est <- stats$estimate
+dof <- stats$dof
+S <- stats$se * sqrt(dof) # 残差の標準偏差の比と同じ値
+pct <- function(x, d = 1) sprintf(paste0("%.", d, "f%%"), 100 * x)
+# 性別の何倍の交絡で、推定値と95%区間の下限が0になるか
+at_k <- function(k, col) ovb_bounds(fit, "directlyharmed", benchmark_covariates = "female", kd = k)[[col]]
+k_zero <- uniroot(at_k, c(1, 8), col = "adjusted_estimate")$root
+k_ci <- uniroot(at_k, c(0.1, 8), col = "adjusted_lower_CI")$root
+py <- reticulate::py
+record(
+  "sensitivity",
+  method = "観察されない交絡への感度分析",
+  page = "methods/sensitivity.html",
+  data = "sensemakr::darfur（ダルフール難民1,276人の調査）",
+  question = "暴力の被害は平和への態度を変えたか。その結論は見落とした交絡に耐えるか",
+  estimand = "処置の係数（無交絡のとき）",
+  estimate = est,
+  se = stats$se,
+  estimator = sprintf("線形回帰。0にするには残差の %s を説明する交絡が要る", pct(stats$rv_q)),
+  recent = "Chernozhukov, Cinelli, Newey, Sharma, and Syrgkanis (2026, REStat)",
+  estimate_python = py$est,
+  rv = stats$rv_q,
+  rv_python = py$rv,
+  rv_alpha = stats$rv_qa,
+  rv_alpha_python = py$rv_alpha,
+  adjusted_3x = bounds$adjusted_estimate[3],
+  adjusted_3x_python = py$adjusted[[3]],
+  # 公表値は 0.097（Cinelli and Hazlett 2020 の表1）。最小二乗法で決定的に決まる
+  expect = c(0.0965, 0.0975)
+)
+```
+
+```{r}
+#| echo: false
+data.frame(
+  `交絡の強さ` = c("交絡なし", "性別と同じ", "性別の2倍", "性別の3倍"),
+  `処置側の R²` = c(0, bounds$r2dz.x),
+  `結果側の R²` = c(0, bounds$r2yz.dx),
+  `調整後の推定値` = c(est, bounds$adjusted_estimate),
+  `95%区間の下限` = c(est - qt(0.975, dof) * stats$se, bounds$adjusted_lower_CI),
+  check.names = FALSE
+) |>
+  knitr::kable(digits = 3)
+```
+
+村や性別などをそろえると、負傷した人は、しなかった人より平和に前向きで、差は `r sprintf("%.3f", est)` である。この差を0にするには、処置と結果の両方の残りのばらつきを `r pct(stats$rv_q)` ずつ説明する交絡が要る（RV）。95%信頼区間の下限を0にするだけなら、`r pct(stats$rv_qa)` で足りる。論文の表1の値（13.9% と 7.6%）と同じになる。
+
+性別は処置の残りのばらつきの `r pct(partial_r2(lm(update(formula(fit), directlyharmed ~ . - directlyharmed), data = darfur), covariates = "female"), 1)` しか説明しない。性別の `r sprintf("%.1f", k_ci)` 倍の交絡があると95%区間の下限が0に届き、`r sprintf("%.1f", k_zero)` 倍で推定値そのものが0になる。村の中で、性別の何倍も強く負傷を決め、態度とも関係する要因があったかが争点になる。
+
+### 等高線で見る
+
+```{r}
+#| fig-height: 4.2
+#| fig-cap: "交絡の強さの組ごとの、調整後の推定値の等高線。橙の線の上と右では符号が逆になる。点は性別の1〜3倍の強さの交絡、×は robustness value（2つの R² が等しいところ）。"
+# 調整後の推定値が v になる R² の組：y = a (1 - x) / x、a = ((est - v) / S)^2
+levels <- c(0.05, 0.025, 0, -0.05, -0.1)
+curves <- do.call(rbind, lapply(levels, function(v) {
+  a <- ((est - v) / S)^2
+  x <- seq(a / (0.45 + a), 0.2, length.out = 300) # 左端は、線が図の上端に達するところ
+  data.frame(v = v, x = x, y = a * (1 - x) / x)
+}))
+ends <- curves[!duplicated(curves$v), ]
+ggplot(curves, aes(x, y, group = v)) +
+  geom_line(aes(colour = v == 0, linewidth = v == 0)) +
+  geom_text(data = ends, aes(label = format(v, drop0trailing = TRUE), colour = v == 0), vjust = -0.5, size = 3.4) +
+  geom_label(data = bounds, aes(r2dz.x, r2yz.dx, label = paste0("性別の", 1:3, "倍")),
+             inherit.aes = FALSE, hjust = 1.1, size = 3.4, linewidth = 0) +
+  geom_point(data = bounds, aes(r2dz.x, r2yz.dx), inherit.aes = FALSE, size = 2.5) +
+  annotate("point", x = stats$rv_q, y = stats$rv_q, shape = 4, size = 3, stroke = 1.2, colour = col_second) +
+  annotate("text", x = stats$rv_q, y = stats$rv_q, label = paste("RV", pct(stats$rv_q)),
+           hjust = -0.15, vjust = -0.6, size = 3.4, colour = col_second) +
+  scale_colour_manual(values = c(col_main, col_second), guide = "none") +
+  scale_linewidth_manual(values = c(0.4, 1), guide = "none") +
+  scale_x_continuous(labels = \(x) paste0(100 * x, "%"), limits = c(-0.03, 0.2), breaks = seq(0, 0.2, 0.05)) +
+  scale_y_continuous(labels = \(x) paste0(100 * x, "%"), limits = c(0, 0.48)) +
+  labs(x = "交絡が説明する、処置の残りのばらつき", y = "交絡が説明する、結果の残りのばらつき")
+```
+
+## ブラウザで試す：隠れた交絡の強さを仮定する
+
+スライダーを動かすと、ブラウザの中の R（webR）が、仮定した強さの交絡で推定値を調整する。作ったデータでは本当の効果は0だが、交絡 $U$ を隠してあるので、短い回帰は正の「効果」を出す。2つの $R^2$ を隠した $U$ の値（図の○）に合わせると、調整後の推定値は、$U$ を入れた長い回帰の値にほぼ一致する。現実には○の位置は見えない。
+
+```{ojs}
+//| echo: false
+viewof r2d = Inputs.range([0, 0.4], {value: 0.05, step: 0.01, label: "処置側の R²"})
+viewof r2y = Inputs.range([0, 0.4], {value: 0.05, step: 0.01, label: "結果側の R²"})
+```
+
+```{webr}
+#| autorun: true
+#| fig-width: 7
+#| fig-height: 4
+#| input:
+#|   - r2d
+#|   - r2y
+set.seed(4)
+n <- 500
+x <- rnorm(n)
+u <- rnorm(n)                      # 観察されない交絡
+d <- 0.5 * x + 0.5 * u + rnorm(n)
+y <- 0 * d + 0.5 * x + 0.5 * u + rnorm(n) # 本当の効果は0
+
+short <- coef(summary(lm(y ~ d + x)))["d", ]
+long <- coef(lm(y ~ d + x + u))[["d"]]
+dof <- n - 3
+S <- short[["Std. Error"]] * sqrt(dof)
+f <- abs(short[["t value"]]) / sqrt(dof)
+rv <- (sqrt(f^4 + 4 * f^2) - f^2) / 2
+adj <- short[["Estimate"]] - S * sqrt(r2y * r2d / (1 - r2d))
+cat(sprintf("短い回帰: %.3f（t = %.1f）  RV: %.1f%%\n仮定した交絡で調整: %.3f  本当の U を入れた長い回帰: %.3f\n",
+            short[["Estimate"]], short[["t value"]], 100 * rv, adj, long))
+
+# 隠した U の本当の強さ（偏相関の2乗）
+u_d <- cor(resid(lm(d ~ x)), resid(lm(u ~ x)))^2
+u_y <- cor(resid(lm(y ~ d + x)), resid(lm(u ~ d + x)))^2
+
+plot(NULL, xlim = c(0, 0.45), ylim = c(0, 0.45), xlab = "処置側の R²", ylab = "結果側の R²")
+curve(f^2 * (1 - x) / x, from = 0.01, to = 0.45, add = TRUE, col = "#eb6834", lwd = 2)
+text(0.3, f^2 * 0.7 / 0.3, "推定値が0になる線", adj = c(0, -0.6), col = "#eb6834")
+points(u_d, u_y, cex = 1.6, lwd = 2)
+text(u_d, u_y, "隠した U", pos = 1)
+points(r2d, r2y, pch = 19, col = "#2a78d6", cex = 1.4)
+text(r2d, r2y, "仮定", pos = 3, col = "#2a78d6")
+```
+
+Python（ブラウザの中の Pyodide）では、二値の処置の ATE で、新しい論文の式を確かめる。効果が人によって違うので、線形回帰ではなく、逆確率の重みで ATE を推定する。$U$ を知っている立場で $\rho$・$C_Y$・$C_D$ を計算して $S$ を掛けると、バイアスにちょうど等しくなる。数字を書き換えて「Run Code」を押す。
+
+```{pyodide}
+import numpy as np
+import pandas as pd
+
+u_d, u_y = 0.2, 1.0  # U が処置の確率と結果を動かす大きさ（u_d は 0〜0.25）
+rng = np.random.default_rng(4)
+n = 20000
+df = pd.DataFrame({"x": rng.integers(0, 3, n), "u": rng.integers(0, 2, n)})
+df["d"] = rng.binomial(1, 0.2 + 0.15 * df["x"] + u_d * df["u"])
+df["y"] = (1 + df["x"]) * df["d"] + df["x"] ** 2 + u_y * df["u"] + rng.normal(size=n)
+
+def fit(cols):
+    """列 cols の組ごとの平均で、ATE・結果の予測 g・処置の重み alpha を計算する"""
+    p = df.groupby(cols)["d"].transform("mean")
+    alpha = df["d"] / p - (1 - df["d"]) / (1 - p)  # 逆確率の重み
+    g = df.groupby(cols + ["d"])["y"].transform("mean")
+    return (df["y"] * alpha).mean(), g, alpha
+
+ate_s, g_s, a_s = fit(["x"])      # U を知らない
+ate, g, a = fit(["x", "u"])       # U を知っている
+S = np.sqrt(((df["y"] - g_s) ** 2).mean() * (a_s**2).mean())
+C_Y = np.sqrt(((g - g_s) ** 2).mean() / ((df["y"] - g_s) ** 2).mean())
+C_D = np.sqrt((a**2).mean() / (a_s**2).mean() - 1)
+rho = np.corrcoef(g - g_s, a - a_s)[0, 1]
+print(f"U なしの ATE: {ate_s:.3f}  U ありの ATE: {ate:.3f}  バイアス（U あり − U なし）: {ate - ate_s:.3f}")
+print(f"ρ C_Y C_D S: {rho * C_Y * C_D * S:.3f}（ρ = {rho:.2f}）  |ρ| = 1 としたときの大きさの上限: {C_Y * C_D * S:.3f}")
+```
+
+## 落とし穴
+
+- **RV に、一律の合格点は無い。** 同じ値でも、処置の割り当てをよく分かっている研究と、何が処置を決めたか分からない研究では意味が違う（Cinelli and Hazlett 2020）。RV だけを報告せず、その強さの交絡がありうるかを、割り当ての仕組みから論じる。
+- **観察された共変量の $R^2$ を、そのまま交絡の強さの目安に使わない。** $U$ を落とした回帰では、共変量と結果の関係も $U$ で歪む。処置を条件に入れると、もともと無関係な共変量と $U$ に関係ができるからである。`sensemakr` の `ovb_bounds()` は、この分を補正した上限を出す（Cinelli and Hazlett 2020）。
+- **弱い共変量を物差しにすると、結論が頑健に見える。** 物差しに使えるのは、処置か結果を強く決めると説明できる共変量だけである（Cinelli and Hazlett 2020）。この例で性別を使うのは、村の中では性別が、狙われるかどうかを最も強く決めたと論じられるからである。
+- **Oster の $\delta = 1$ は、「交絡が共変量と同じ強さ」を意味しない。** $\delta$ は、処置との関係の比を結果との関係の比で割った値になっている。処置とも結果とも、共変量の10倍の関係を持つ交絡でも、10分の1の交絡でも、$\delta$ は1になる（Cinelli and Hazlett 2020; Masten and Poirier 2026）。
+- **$|\rho| = 1$ は最悪の場合である。** 交絡が処置と結果に違う形で効くなら、バイアスはこれより小さい。Chernozhukov et al. (2026) の例では、観察された共変量で計算した $|\rho|$ はどれも0.5以下だった。ただし、$\rho$ を小さく仮定するなら、その根拠も示す。
+
+## 参考文献
+
+- Chernozhukov, V., Cinelli, C., Newey, W. K., Sharma, A., & Syrgkanis, V. (2026). Long story short: Omitted variable bias in causal machine learning. *Review of Economics and Statistics*. Advance online publication. https://doi.org/10.1162/rest.a.1705
+- Cinelli, C., & Hazlett, C. (2020). Making sense of sensitivity: Extending omitted variable bias. *Journal of the Royal Statistical Society: Series B*, 82(1), 39–67.
+- Dorn, J., Guo, K., & Kallus, N. (2025). Doubly-valid/doubly-sharp sensitivity analysis for causal inference with unmeasured confounding. *Journal of the American Statistical Association*, 120(549), 331–342.
+- Hazlett, C. (2020). Angry or weary? How violence impacts attitudes toward peace among Darfurian refugees. *Journal of Conflict Resolution*, 64(5), 844–870.
+- Masten, M. A., & Poirier, A. (2026). The effect of omitted variables on the sign of regression coefficients. *American Economic Review*, 116(7), 2685–2710.
+- Oster, E. (2019). Unobservable selection and coefficient stability: Theory and evidence. *Journal of Business & Economic Statistics*, 37(2), 187–204.

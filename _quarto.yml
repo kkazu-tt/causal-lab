@@ -6,8 +6,11 @@ project:
   # 手法のページが _results/ に書いた推定値を、最後に index.qmd が読む。
   render:
     - methods/*.qmd
+    - papers.qmd
     - environment.qmd
     - index.qmd
+  # 載っている手法と論文の一覧（updates.json）を置く。slack-agent が読んで Slack に知らせる
+  post-render: scripts/write_updates.py
 
 lang: ja
 
@@ -25,12 +28,35 @@ website:
         text: ダッシュボード
       - text: 手法
         menu:
+          - text: "差の差・パネル・時系列"
           - methods/did.qmd
-          - methods/rd.qmd
-          - methods/iv.qmd
-          - methods/matching.qmd
+          - methods/did-staggered.qmd
+          - methods/did-continuous.qmd
           - methods/synth.qmd
+          - methods/panel-counterfactual.qmd
+          - methods/local-projections.qmd
+          - text: "---"
+          - text: "回帰不連続と操作変数"
+          - methods/rd.qmd
+          - methods/rd-boundary.qmd
+          - methods/iv.qmd
+          - methods/iv-covariates.qmd
+          - methods/shift-share.qmd
+          - text: "---"
+          - text: "調整・機械学習・感度分析"
+          - methods/matching.qmd
+          - methods/dml.qmd
+          - methods/causal-forest.qmd
+          - methods/sensitivity.qmd
+          - methods/lee-bounds.qmd
+          - text: "---"
+          - text: "調査・実験・テキスト"
           - methods/conjoint.qmd
+          - methods/list-experiment.qmd
+          - methods/mrp.qmd
+          - methods/predicted-labels.qmd
+      - href: papers.qmd
+        text: 新着の論文
       - href: environment.qmd
         text: 実行環境
   page-footer:

@@ -1,0 +1,277 @@
+---
+title: "MRP（マルチレベル回帰と事後層化）"
+subtitle: "全国規模の1つの調査から、小さな地域ごとの世論を推定する"
+format: live-html
+engine: knitr
+---
+
+{{< include ../_extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| include: false
+source("R/setup.R")
+library(lme4)
+```
+
+::: {.callout-note}
+このページのデータは、効果の大きさを先に決めて R で作ったもの（シミュレーション）である。実在の調査や選挙区の結果ではない。選挙区ごとの本当の賛成率が分かっているので、推定の誤差を直接測れる。
+:::
+
+## 何を推定するか
+
+選挙区や市区町村のような小さな地域ごとに、ある政策に賛成する人の割合を推定する。全国の調査で1,500人に聞いても、100の選挙区に分ければ1区あたり15人ほどしかいない。地域ごとに答えを平均するだけ（分割平均）では、偶然のぶれが大きすぎる。
+
+MRP（multilevel regression and poststratification）は2段階で推定する（Park, Gelman, and Bafumi 2004）。
+
+1. **マルチレベル回帰**：賛成かどうかを、年齢・学歴などの属性と地域で説明するモデルを当てはめる。回答者の少ない地域の推定は、似た地域の平均に近づける（部分プーリング）。
+2. **事後層化**：「地域 × 年齢 × 学歴」の組（セル）ごとに賛成率を予測し、国勢調査などで分かる各セルの人口で重み付けして、地域ごとに平均する。
+
+Lax and Phillips (2009) は、1,400人ほどの全国調査でも、MRP なら米国の州ごとの世論を分割平均より正確に推定できることを示した。
+
+## 識別の仮定
+
+- **答えた人と答えなかった人の違いは、属性と地域で説明できる。** 同じセルの中では、調査に答えたかどうかと意見に関係がない。
+- **モデルが合っている。** 地域の差のうち、地域の変数で説明できない残りは、ひとつの正規分布から出てきたものとして扱う。
+- **人口の表が正しい。** 事後層化に使うセルの人口が、知りたい集団（有権者の全体か、投票した人か）のものである。
+
+## 最近の論文で変わったこと
+
+- **地域の変数に、ほかの争点への態度を足す。** Murphy (2026) は、MRP が頼ってきた人口や所得のような変数は、多くの争点で意見との関係が弱いと指摘する。そこで、別の大規模な調査で測った「関連する争点への地域ごとの賛成率」を地域の変数に加え、変数が多いので、役に立たない変数の係数を0に縮めるラッソ（lasso）を使う（Lasso MRP+i）。米国の調査で確かめると、州の下院の選挙区を5,000人から推定したとき、大きな調査で測った目標値との相関は、足さない場合の0.4強から0.62に上がった（争点49個を45万人の調査で測った、最もよい条件）。争点への態度と目標値を同じ調査から作った検証なので、実際より良く出ているおそれがあると、著者も断っている。
+- **答えの分かっている量で較正する。** Marble and Clinton (2027) は、選挙結果のように正解が分かる項目と、知りたい争点を同時にモデルにする。選挙結果での外れ方と、2つの項目の地域差の相関から、争点の推定も動かす。2022年のミシガン州の調査では、人工妊娠中絶の権利についての住民投票の郡ごとの誤差（平均絶対誤差）が、知事選の結果で較正すると7.0ポイントから2.8ポイントに減った。
+- **うまくいくかを、正解が無くても見積もる。** Murphy (2026) は、2つの指標から MRP の出来を見積もれることを示した。民主党支持者と共和党支持者の賛成率の差は、目標値との相関を見積もるのに役立つ。予測の外れ方を表す Brier スコアは、誤差の大きさを見積もるのに役立つ。どちらも、手元の調査とモデルだけから計算できる。
+
+## 実データの代わりの例：100の選挙区の賛成率
+
+100の選挙区の住民が、政策Aに賛成かどうかを推定する。選挙区ごとの都市化の度合いは統計で分かる。それとは別に、統計に現れない選挙区の気風（`own`）も賛成率を左右する。関連する政策Bへの賛成率も、都市化の度合いと気風で決まる。その気風は、政策Aの気風との相関が0.8になるように作った。若い人と大卒でない人は、調査に答えにくい。
+
+```{r}
+set.seed(20261224)
+n_area <- 100
+ages <- c("18〜39歳", "40〜59歳", "60〜74歳", "75歳〜")
+
+area <- data.frame(district = 1:n_area, urban = rnorm(n_area), own = rnorm(n_area))
+b_true <- plogis(0.2 * area$urban + 0.35 * (0.8 * area$own + 0.6 * rnorm(n_area)))
+# 政策Bへの賛成率は、別の大きな調査（1区あたり600人）で測る。誤差を含む
+area$policy_b <- rbinom(n_area, 600, b_true) / 600
+
+# 人口の表：選挙区 × 年齢 × 学歴の 800 セル
+cells <- merge(expand.grid(age = ages, college = 0:1, district = 1:n_area), area)
+k <- match(cells$age, ages)
+share <- c(0.25, 0.33, 0.25, 0.17)[k] * exp(0.4 * (cells$college - 0.5) * cells$urban)
+cells$pop <- round(300000 * share / ave(share, cells$district, FUN = sum))
+cells$p_true <- plogis(c(0.6, 0.2, -0.2, -0.6)[k] + 0.6 * (cells$college - 0.5) +
+                         0.3 * cells$urban + 0.35 * cells$own)
+
+# 全国の調査：1,500人。答えやすさは年齢と学歴で違う
+response <- c(0.5, 0.8, 1.4, 1.3)[k] * c(0.8, 1.2)[cells$college + 1]
+survey <- cells[sample(nrow(cells), 1500, replace = TRUE, prob = cells$pop * response), ]
+survey$y <- rbinom(nrow(survey), 1, survey$p_true)
+summary(as.vector(table(factor(survey$district, 1:n_area)))) # 1区あたりの回答者の数
+```
+
+### 分割平均・MRP・争点への態度を足した MRP
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+# 1段目：マルチレベル回帰。年齢と選挙区はランダム効果（部分プーリング）
+fit <- glmer(y ~ college + urban + (1 | age) + (1 | district), data = survey, family = binomial)
+fit_b <- update(fit, . ~ . + policy_b) # 政策Bへの賛成率を、選挙区の変数に足す
+
+# 2段目：セルごとに予測し、人口で重み付けして選挙区ごとに平均する
+cells$p_mrp <- predict(fit, cells, type = "response", allow.new.levels = TRUE)
+cells$p_mrp_b <- predict(fit_b, cells, type = "response", allow.new.levels = TRUE)
+poststratify <- function(p) {
+  as.vector(tapply(p * cells$pop, cells$district, sum) / tapply(cells$pop, cells$district, sum))
+}
+
+result <- data.frame(
+  truth = poststratify(cells$p_true),
+  split = as.vector(tapply(survey$y, factor(survey$district, 1:n_area), mean)),
+  mrp = poststratify(cells$p_mrp),
+  mrp_b = poststratify(cells$p_mrp_b)
+)
+mae <- function(x) mean(abs(x - result$truth), na.rm = TRUE) # 平均絶対誤差
+round(sapply(result[-1], mae), 4)
+round(fixef(fit_b), 2)
+```
+
+## Python
+
+```{python}
+# セルごとの予測値と人口を R から受け取り、事後層化を pandas で行う
+cells = r.cells
+survey = r.survey
+
+def poststratify(p):
+    total = (cells[p] * cells["pop"]).groupby(cells["district"]).sum()
+    return total / cells["pop"].groupby(cells["district"]).sum()
+
+truth = poststratify("p_true")
+estimates = {
+    "split": survey.groupby("district")["y"].mean(),  # 分割平均
+    "mrp": poststratify("p_mrp"),
+    "mrp_b": poststratify("p_mrp_b"),
+}
+mae_py = {name: float((est - truth).abs().mean()) for name, est in estimates.items()}
+print({name: round(value, 4) for name, value in mae_py.items()})
+```
+
+`statsmodels` のマルチレベルのロジスティック回帰はベイズ推定（`BinomialBayesMixedGLM`）で、`lme4` とは推定のしかたが違う。そこで1段目は R の予測値を使う。事後層化と分割平均の誤差は R と一致する。
+
+:::
+
+```{r}
+#| include: false
+mae_all <- sapply(result[-1], mae)
+cors <- sapply(result[-1], cor, y = result$truth, use = "complete.obs")
+record(
+  "mrp",
+  method = "MRP",
+  page = "methods/mrp.html",
+  data = "シミュレーション（100選挙区、回答者1,500人）",
+  question = "1,500人の全国調査から、100の選挙区それぞれの賛成率をどこまで正確に推定できるか",
+  estimand = "選挙区ごとの賛成率の平均絶対誤差",
+  estimate = mae_all[["mrp_b"]],
+  se = NA, # 誤差の大きさなので標準誤差は付けない
+  estimator = "争点への態度を足した MRP（lme4）",
+  recent = "Murphy (2026, Political Analysis)",
+  estimate_python = reticulate::py$mae_py[["mrp_b"]],
+  mrp = mae_all[["mrp"]],
+  mrp_python = reticulate::py$mae_py[["mrp"]],
+  split = mae_all[["split"]],
+  split_python = reticulate::py$mae_py[["split"]],
+  # 乱数の種を固定したこのデータでの値（0.0397）の前後。R の乱数か lme4 の計算が変わったら CI が公開を止める
+  expect = c(0.038, 0.042)
+)
+pt <- function(x) sprintf("%.1f", 100 * x)
+```
+
+```{r}
+#| fig-cap: "選挙区ごとの本当の賛成率（横）と推定値（縦）。点が線に近いほど正確である。"
+#| fig-height: 3.2
+labels <- c(split = "分割平均", mrp = "MRP", mrp_b = "MRP＋政策Bへの賛成率")
+long <- data.frame(
+  truth = result$truth,
+  estimate = unlist(result[names(labels)]),
+  method = factor(rep(labels, each = n_area), levels = labels)
+)
+ggplot(long, aes(truth, estimate)) +
+  geom_abline(linewidth = 0.3) +
+  geom_point(colour = col_main, size = 1.4, alpha = 0.7) +
+  facet_wrap(~method) +
+  scale_x_continuous(labels = scales::percent) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(x = "本当の賛成率", y = "推定値")
+```
+
+```{r}
+#| echo: false
+data.frame(
+  推定 = labels,
+  平均絶対誤差 = paste(pt(mae_all), "ポイント"),
+  本当の値との相関 = sprintf("%.2f", cors),
+  地域差の標準偏差 = paste(pt(sapply(result[-1], sd, na.rm = TRUE)), "ポイント"),
+  row.names = NULL, check.names = FALSE
+) |>
+  knitr::kable()
+```
+
+分割平均の誤差は平均で `r pt(mae_all[["split"]])` ポイントある。MRP は `r pt(mae_all[["mrp"]])` ポイントまで減らし、政策Bへの賛成率を足すと `r pt(mae_all[["mrp_b"]])` ポイントになる。本当の地域差の標準偏差は `r pt(sd(result$truth))` ポイントである。表のとおり、分割平均は偶然のぶれまで地域差に見せる。都市化の度合いだけを使う MRP は、選挙区を平均に近づけるので、この例では地域差を実際より小さく見せる。
+
+ここでは政策Bとの関係を強く作ったので、改善も大きい。実際にどれだけ良くなるかは、争点どうしの関係と、別の調査の大きさで決まる。
+
+## ブラウザで試す：地域の変数の強さで誤差が変わる
+
+スライダーを動かすと、ブラウザの中の R（webR）が100の地域のデータを作り直し、MRP の中心にある部分プーリングだけを試す。オレンジは、回答者の少ない地域の平均を全体の平均に近づけた推定（変数なし）、青は地域の変数からの予測に近づけた推定（変数あり）である。変数の説明力を0にすると、変数を使っても得はない。説明力を上げると、青い線だけが下がり、とくに回答者が少ないときに差が開く。
+
+```{ojs}
+//| echo: false
+viewof r2 = Inputs.range([0, 0.9], {value: 0.6, step: 0.1, label: "変数が説明する地域差の割合"})
+viewof spread = Inputs.range([2, 15], {value: 10, step: 1, label: "地域差の標準偏差（ポイント）"})
+```
+
+```{webr}
+#| autorun: true
+#| fig-width: 7
+#| fig-height: 4
+#| input:
+#|   - r2
+#|   - spread
+set.seed(1)
+D <- 100
+one_survey <- function(n) {
+  z <- rnorm(D) # 地域の変数
+  theta <- 0.5 + spread / 100 * (sqrt(r2) * z + sqrt(1 - r2) * rnorm(D))
+  theta <- pmin(pmax(theta, 0.02), 0.98)
+  size <- as.vector(rmultinom(1, n, rep(1, D))) # 地域ごとの回答者の数
+  has <- size > 0
+  avg <- ifelse(has, rbinom(D, size, theta) / size, 0)
+  # 予測 fit のまわりの地域差の分散を見積もり、回答者が少ない地域ほど予測に近づける
+  pool <- function(fit) {
+    tau2 <- max(0, (sum(size * (avg - fit)^2) - 0.25 * D) / n)
+    w <- tau2 / (tau2 + 0.25 / pmax(size, 1)) * has
+    w * avg + (1 - w) * fit
+  }
+  c(mean(abs(avg - theta)[has]),
+    mean(abs(pool(weighted.mean(avg, size)) - theta)),
+    mean(abs(pool(predict(lm(avg ~ z, weights = size), data.frame(z))) - theta)))
+}
+n <- c(500, 1000, 2000, 3000, 5000)
+err <- 100 * sapply(n, function(k) rowMeans(replicate(100, one_survey(k))))
+
+col <- c("#52514e", "#eb6834", "#2a78d6")
+par(mar = c(4, 4, 1, 1))
+matplot(n, t(err), type = "b", pch = 19, lty = 1, lwd = 2, col = col, xlim = c(400, 5700),
+        ylim = c(0, max(err) * 1.1), xlab = "全国の回答者の数", ylab = "平均絶対誤差（ポイント）")
+# 線の右端に名前を書く。近いときは重ならないように下げる
+at <- err[, 5]
+at[2] <- min(at[2], at[1] - 1.5)
+at[3] <- min(at[3], at[2] - 1.5)
+text(5000, at, c("分割平均", "変数なし", "変数あり"), pos = 4, offset = 0.7, col = col)
+cat("回答者1,000人のときの誤差:", paste(round(err[, 2], 1), collapse = " / "), "ポイント\n")
+```
+
+次の Python（ブラウザの中の Pyodide）では、Marble and Clinton (2027) の較正を簡単にして試す。選挙と争点の地域差の相関は調査から分かる。選挙での外れ方は、結果が出れば分かる。争点での外れ方は分からないので、相関から予測して直す。
+
+```{pyodide}
+import numpy as np
+
+rho = 0.7        # 調査で推定した、選挙と争点の地域差の相関
+rho_error = 0.7  # 実際の、選挙での外れ方と争点での外れ方の相関（ふつうは分からない）
+
+rng = np.random.default_rng(1)
+sd, n_area = 0.4, 1000  # 対数オッズでの地域差の標準偏差と、地域の数
+truth = rng.normal(0, sd, n_area)  # 争点の本当の値（対数オッズ）
+cov = sd**2 * np.array([[1, rho_error], [rho_error, 1]])
+error_vote, error_issue = rng.multivariate_normal([0, 0], cov, n_area).T
+estimate = truth + error_issue  # 較正する前の MRP
+
+calibrated = estimate - rho * error_vote  # 選挙での外れ方に相関を掛けて引く（標準偏差は同じとした）
+
+def mae(x):
+    share = lambda v: 1 / (1 + np.exp(-v))
+    return 100 * np.abs(share(x) - share(truth)).mean()
+
+print(f"較正の前: {mae(estimate):.1f} ポイント  較正の後: {mae(calibrated):.1f} ポイント")
+```
+
+`rho_error` を0にすると、選挙での外れ方は争点の手がかりにならず、較正はかえって誤差を増やす。調査で見える相関が、外れ方の相関でもあるという仮定に頼っている。
+
+## 落とし穴
+
+- **MRP はいつもうまくいくわけではない。** Buttice and Highton (2013) は、全国調査くらいの標本での成績が争点によって大きく違うことを示した。相関は0.09から0.91まで散らばり、中央値は0.56だった（Murphy 2026 のまとめによる）。地域の変数が意見をよく予測するかが鍵になる。
+- **争点への態度は、大きな調査で測り、標的の争点と関係のあるものを選ぶ。** 本体の調査が1,000人で、争点への態度を測る調査が6万人のときは、足してもうまくいかなかった（Murphy 2026）。6万人は、米国の下院の選挙区（436区）で割ると1区あたり140人ほどで、上の例の600人よりずっと少ない。
+- **人口の表が、知りたい集団と合っているかを確かめる。** 投票した人の意見を知りたいのに、18歳以上の全員の人口で重み付けすると、誤差が出る（Marble and Clinton 2027）。
+- **属性で説明できない無回答の偏りは、MRP では消えない。** 同じ年齢・学歴・地域でも、特定の政党の支持者が答えにくければ、推定はずれたままである。較正はこれを減らすが、上の仮定に頼る（Marble and Clinton 2027）。
+- **1つの地域の値を、そのまま信じない。** 全体では偏りがなくても、個々の地域では大きく外れうる（Marble and Clinton 2027）。上の推定には誤差の幅を付けていない（`glmer` の予測から出せるのは、セルごとの標準誤差までである）。選挙区ごとの区間が要るなら、`brms` などでベイズ推定し、事後分布から引いた値の組ごとに事後層化する。
+
+## 参考文献
+
+- Buttice, M. K., & Highton, B. (2013). How does multilevel regression and poststratification perform with conventional national surveys? *Political Analysis*, 21(4), 449–467.
+- Lax, J. R., & Phillips, J. H. (2009). How should we estimate public opinion in the states? *American Journal of Political Science*, 53(1), 107–121.
+- Marble, W., & Clinton, J. D. (2027). Improving small-area estimates of public opinion by calibrating to known population quantities. *Political Analysis*, 35(1), 82–95.
+- Murphy, J. (2026). Using issue attitudes as group-level predictors to measure opinion in districts and cities with small surveys. *Political Analysis*. Advance online publication. https://doi.org/10.1017/pan.2026.10076
+- Park, D. K., Gelman, A., & Bafumi, J. (2004). Bayesian multilevel estimation with poststratification: State-level estimates from national polls. *Political Analysis*, 12(4), 375–385.

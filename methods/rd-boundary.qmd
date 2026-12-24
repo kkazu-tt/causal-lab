@@ -1,0 +1,293 @@
+---
+title: "境界の RD：地理的な境界と2つの割当変数"
+subtitle: "処置が2つの変数の境界で決まる場面で、境界の上の点ごとに効果を推定する"
+format: live-html
+engine: knitr
+---
+
+{{< include ../_extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| include: false
+source("R/setup.R")
+library(rd2d)
+library(rdrobust)
+```
+
+::: {.callout-note}
+このページのデータは、効果の大きさを先に決めて R で作ったもの（シミュレーション）である。実在の制度の結果ではない。本当の値が分かっているので、推定がそれを取り戻せるかを確かめられる。境界の形と割当変数の分布は、Cattaneo, Titiunik, and Yu (2026b) がコロンビアの奨学金（Ser Pilo Paga）をもとに作ったシミュレーションにならった。
+:::
+
+## 何を推定するか
+
+処置が1つの割当変数の閾値ではなく、2つの変数の平面に引いた**境界**で決まることがある。県境や選挙区の境（緯度と経度）、試験の点と所得の両方に基準がある奨学金などである。境界の片側が処置群、反対側が比較群になる。
+
+推定するのは、境界の上の各点での平均処置効果である。1つの数字ではなく、点の位置とともに変わる曲線になる。境界に沿ってこれを平均すれば、1つの数字にまとめられる。
+
+推定の仕方は3通りある（Cattaneo, Titiunik, and Yu 2026b）。
+
+- **位置を使う方法**：境界の点の近くで、2つの割当変数をそのまま使って局所回帰する。
+- **距離を使う方法**：境界の点ごとに、その点までの距離を1つの割当変数にして、ふつうの RD をする。
+- **まとめる方法**：最も近い境界までの距離を割当変数にして、境界全体で1回だけ RD をする。効果は、境界に沿って人の多い所ほど重みの大きい、1つの平均になる。
+
+## 識別の仮定
+
+- **連続性**：処置を受けた場合の結果も、受けなかった場合の結果も、期待値は境界をまたいで跳ばない。ふつうの RD の仮定を、2つの割当変数に広げたものである。
+- **境界の近くに両側の観測がある**：効果を知りたい点のまわりに、処置群も比較群もいる。
+- **境界で変わるのは処置だけ**：地理的な境界では、税・学校・選挙などの制度が同時に変わりやすい（Keele and Titiunik 2015）。
+- **境界に合わせて精密に移動できない**：住む場所や点数を選んで境界のすぐ内側に入れるなら、両側の顔ぶれが変わる。
+
+## 最近の論文で変わったこと
+
+- **1つの平均にまとめる前に、境界に沿った違いを見る。** 境界の RD を使った82本の論文のうち、約93%は最も近い境界までの距離だけを使い、効果を1つにまとめていた（Cattaneo, Titiunik, and Yu 2026a）。著者らは、位置を使う方法を勧めている。
+- **距離に縮めると、境界の折れ目の近くで偏りが残る。** 距離を使う方法では、偏りが帯域と同じ速さでしか減らない点が、折れ目の近くに必ず残る。局所多項式の次数を上げても変わらない（Cattaneo, Titiunik, and Yu 2026b の定理2）。境界がなめらかなら、この問題は起きない。
+- **折れ目に合わせて帯域を狭める。** 同じ論文は、折れ目までの距離に応じて帯域を狭める選び方を示し、`rd2d` に入れた。
+- **曲線全体の信頼帯を出せる。** 点ごとの信頼区間に加えて、境界のどの点も同時に覆う一様な信頼帯の理論がそろった（Cattaneo, Titiunik, and Yu 2026b, 2026c）。
+
+## 実データの代わりの例：2つの基準がある奨学金
+
+試験の点と、家計の困窮度の**両方**が基準以上の生徒に奨学金を出すとする。どちらも基準を0とした値で表す。境界は L 字型で、(0, 0) に直角の折れ目がある。結果は1年後の学力で、効果は困窮度が高いほど大きく、試験の点が高いほど小さい。偏りが見えるように、結果が割当変数とともに大きく変わる設定にした。
+
+```{r}
+set.seed(1)
+n <- 20000
+d <- data.frame(score = 100 * rbeta(n, 3, 4) - 25, need = 100 * rbeta(n, 3, 4) - 25)
+d$treat <- as.integer(d$score >= 0 & d$need >= 0)
+effect <- function(score, need) 5 - 0.05 * score + 0.05 * need
+d$mean_y <- 50 + 0.4 * d$score - 0.3 * d$need - 0.002 * d$score^2 + d$treat * effect(d$score, d$need)
+d$y <- d$mean_y + rnorm(n, sd = 5)
+
+# 境界の上の21点。pos は折れ目からの道のり（負なら試験の点が、正なら困窮度が、基準ちょうどの辺）
+pos <- seq(-50, 50, by = 5)
+b <- cbind(score = pmax(pos, 0), need = pmax(-pos, 0))
+truth <- effect(b[, "score"], b[, "need"])
+```
+
+```{r}
+#| echo: false
+#| fig-width: 5
+#| fig-height: 4.2
+#| fig-cap: "割当変数の平面（2,000人分）。黒い線が境界、丸が効果を推定する21点。右上が処置群。"
+ggplot(d[1:2000, ], aes(score, need)) +
+  geom_point(aes(colour = factor(treat, 1:0, c("処置群", "比較群"))), size = 0.5, alpha = 0.5) +
+  geom_path(data = data.frame(b), linewidth = 0.8) +
+  geom_point(data = data.frame(b), size = 1.8) +
+  scale_colour_manual(values = c(処置群 = col_main, 比較群 = col_second), name = NULL) +
+  coord_equal() +
+  labs(x = "試験の点（基準 = 0）", y = "家計の困窮度（基準 = 0）")
+```
+
+### 境界に沿った効果
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+# 位置を使う方法。帯域は点ごとに MSE を最小にするように選ばれる
+location <- rd2d(d$y, d[, c("score", "need")], d$treat, b, params.cov = "main")
+
+# 距離を使う方法。境界の点ごとに、処置群なら正、比較群なら負の距離を作る
+D <- sapply(seq_len(nrow(b)), function(j) {
+  (2 * d$treat - 1) * sqrt((d$score - b[j, "score"])^2 + (d$need - b[j, "need"])^2)
+})
+distance <- rd2d.distance(d$y, D, b = b)
+
+# 選ばれた帯域は Python に渡して、同じ推定にする
+h_location <- as.matrix(location$main[, c("h01", "h02", "h11", "h12")])
+h_distance <- as.matrix(distance$main[, c("h0", "h1")])
+
+data.frame(b, 本当の値 = truth, 位置 = location$main$estimate.p, 位置_標準誤差 = location$main$std.err.p,
+           距離 = distance$main$estimate.p, 距離_標準誤差 = distance$main$std.err.p)[seq(1, 21, by = 2), ] |>
+  round(2)
+```
+
+## Python
+
+```{python}
+import rd2d
+
+# R で作ったデータと、R で選んだ帯域を reticulate で受け取る
+d = r.d
+location_py = rd2d.rd2d(d["y"], d[["score", "need"]], d["treat"], r.b, h=r.h_location)
+distance_py = rd2d.rd2d_distance(d["y"], r.D, h=r.h_distance, b=r.b)
+print(location_py.main[["b1", "b2", "estimate.p", "std.err.p"]].iloc[::4].round(2))
+print(distance_py.main[["b1", "b2", "estimate.p", "std.err.p"]].iloc[::4].round(2))
+```
+
+Python 版の `rd2d` は R 版と同じ作者のもので、同じ帯域を渡すと推定値と標準誤差が一致する。帯域を渡さなければ、R と同じように自動で選ぶ。
+
+:::
+
+```{r}
+#| echo: false
+#| fig-cap: "位置を使う方法で推定した、境界に沿った効果（点）。細い線は点ごとの95%信頼区間、帯は曲線全体の95%信頼帯、破線は本当の値。区間と帯は頑健なバイアス補正をしたもので、点が中央に来るとは限らない。0 が境界の折れ目。"
+set.seed(1) # 信頼帯の臨界値を乱数で求めるため
+invisible(capture.output(
+  curve <- summary(location, cbands = "main", WBATE = rep(1, nrow(b)))$tables$main
+))
+points <- cbind(pos, truth, curve[seq_along(pos), ])
+ggplot(points, aes(pos, estimate.p)) +
+  geom_ribbon(aes(ymin = cb.lower, ymax = cb.upper), fill = col_main, alpha = 0.15) +
+  geom_line(aes(y = truth), linetype = "dashed", linewidth = 0.4) +
+  geom_errorbar(aes(ymin = ci.lower, ymax = ci.upper), width = 0, linewidth = 0.5, colour = col_main) +
+  geom_point(size = 2, colour = col_main) +
+  labs(x = "折れ目からの道のり（左: 試験の点が基準ちょうど、右: 困窮度が基準ちょうど）", y = "学力への効果")
+```
+
+```{r}
+#| include: false
+average <- curve["WBATE", ]
+inside <- all(points$cb.lower <= truth & truth <= points$cb.upper)
+
+# 最も近い境界までの距離だけを使い、1つにまとめる
+nearest <- with(d, ifelse(treat == 1, pmin(score, need), -sqrt(pmin(score, 0)^2 + pmin(need, 0)^2)))
+pooled <- rdrobust(d$y, nearest)
+
+record(
+  "rd-boundary",
+  method = "境界の RD（2つの割当変数）",
+  page = "methods/rd-boundary.html",
+  data = "シミュレーション（2万人、L 字型の境界）",
+  question = "試験の点と困窮度の両方が基準以上の生徒に出す奨学金は、学力を上げるか（境界に沿った平均の本当の値は 5）",
+  estimand = "境界に沿った平均処置効果（21点の単純平均）",
+  estimate = average$estimate.p,
+  se = average$std.err.q,
+  ci = c(average$ci.lower, average$ci.upper),
+  ci_label = "頑健なバイアス補正の95%区間",
+  estimator = "位置を使う局所線形（rd2d）。標準誤差と信頼区間は頑健なバイアス補正",
+  estimate_python = mean(reticulate::py$location_py$main$estimate.p),
+  corner_location = location$main$estimate.p[pos == 5],
+  corner_location_python = reticulate::py$location_py$main$estimate.p[pos == 5],
+  corner_distance = distance$main$estimate.p[pos == 5],
+  corner_distance_python = reticulate::py$distance_py$main$estimate.p[pos == 5],
+  recent = "Cattaneo, Titiunik, and Yu (2026, Journal of Econometrics)",
+  # 種を固定したこのデータでの推定値（5.07）の前後。乱数か帯域の選び方が変わったら CI が公開を止める
+  expect = c(4.95, 5.2)
+)
+```
+
+効果は左の端（困窮度が高い）で大きく、右の端（試験の点が高い）で小さい。一様な信頼帯は、本当の値を`r if (inside) "すべての点で含む" else "含まない点がある"`。21点を単純に平均すると `r sprintf("%.2f", average$estimate.p)`（頑健なバイアス補正の95%信頼区間 [`r sprintf("%.2f", average$ci.lower)`, `r sprintf("%.2f", average$ci.upper)`]、本当の値は `r mean(truth)`）になる。
+
+最も近い境界までの距離だけを使って `rdrobust` で1回だけ推定すると、`r sprintf("%.1f", pooled$coef[1])`（標準誤差 `r sprintf("%.1f", pooled$se[3])`）という1つの数字になり、左右の端で効果が `r max(truth) / min(truth)` 倍違うことは見えない。
+
+### 折れ目の近くの偏り
+
+推定値は結果の一次式なので、雑音を除いた結果に同じ帯域で同じ推定を当てれば、この2万人の位置のもとでの偏りを取り出せる。作ったデータだからできる確かめ方である。
+
+```{r}
+adaptive <- rd2d.distance(d$y, D, b = b, kink.position = which(pos == 0)) # 折れ目の場所を教えて帯域を選ばせる
+bias <- cbind(
+  位置 = rd2d(d$mean_y, d[, c("score", "need")], d$treat, b, h = h_location)$main$estimate.p,
+  距離 = rd2d.distance(d$mean_y, D, b = b, h = h_distance)$main$estimate.p,
+  距離_折れ目を指定 = rd2d.distance(d$mean_y, D, b = b, h = as.matrix(adaptive$main[, c("h0", "h1")]))$main$estimate.p
+) - truth
+round(cbind(pos, bias)[abs(pos) <= 15, ], 2)
+```
+
+```{r}
+#| echo: false
+#| fig-height: 3
+#| fig-cap: "境界の各点での偏り（雑音を除いた結果での推定値 − 本当の値）。距離を使う方法は、折れ目そのものではなく、そのすぐ隣で大きく偏る。両端の偏りは折れ目ではなく、端に近いほど人が少ない分布による。途中の小さな上下は、この2万人のたまたまの位置による。"
+data.frame(pos, value = c(bias[, 1:2]), method = rep(c("位置を使う", "距離を使う"), each = length(pos))) |>
+  ggplot(aes(pos, value, colour = method)) +
+  geom_hline(yintercept = 0, linewidth = 0.3) +
+  geom_line(linewidth = 0.7) +
+  geom_point(size = 1.8) +
+  scale_colour_manual(values = c(位置を使う = col_main, 距離を使う = col_second), name = NULL) +
+  labs(x = "折れ目からの道のり", y = "偏り")
+```
+
+```{r}
+#| include: false
+beside <- which(abs(pos) == 5)
+worst <- function(m) sprintf("%.1f", max(abs(bias[beside, m])))
+worst_at <- beside[which.max(abs(bias[beside, "距離"]))] # 距離を使う方法が最も大きく偏る点
+```
+
+折れ目から5だけ離れた点で、距離を使う方法の偏りは最大 `r worst("距離")` になる。その点の本当の効果の `r round(100 * abs(bias[worst_at, "距離"]) / truth[worst_at])`% にあたり、標準誤差の `r sprintf("%.1f", abs(bias[worst_at, "距離"]) / distance$main$std.err.p[worst_at])` 倍である。位置を使う方法の偏りは最大でも `r sprintf("%.1f", max(abs(bias[, "位置"])))` にとどまる。折れ目の場所を教えて帯域を狭めると、距離を使う方法の偏りは最大 `r worst("距離_折れ目を指定")` に減る。
+
+偏りの原因は、距離が同じ点の並び方にある。境界の点を中心に円を描くと、半径が小さいうちは処置群の側が半円になるが、折れ目に届くと円弧が欠ける。平均をとる場所の顔ぶれがそこで変わるので、距離ごとの平均が折れ曲がり、直線では外挿できなくなる。論文のシミュレーションでは、この偏りが信頼区間の被覆率に与えた影響は小さかった。結果がもっと大きく動く場面では、区間もゆがみうる（Cattaneo, Titiunik, and Yu 2026b）。
+
+## ブラウザで試す：折れ目からの距離と帯域
+
+作ったデータで、効果はどこでも5にしてある。雑音は入れず、結果は2つの割当変数の一次式にした。スライダーで、境界の点の折れ目からの距離と帯域を動かす。図は、その点までの距離ごとの結果の平均（点）と、局所線形の当てはめ（線）である。
+
+点が帯域より折れ目に近いと、折れ目までの距離（点線）を境に平均の並びが曲がり、距離を使う推定が5から外れる。折れ目ちょうど（0）か、折れ目が帯域の外にあるときは、ほとんど外れない。
+
+```{ojs}
+//| echo: false
+viewof corner = Inputs.range([0, 30], {value: 6, step: 1, label: "折れ目からの距離"})
+viewof h = Inputs.range([5, 30], {value: 20, step: 1, label: "帯域"})
+```
+
+```{webr}
+#| autorun: true
+#| fig-width: 7
+#| fig-height: 4
+#| input:
+#|   - corner
+#|   - h
+set.seed(6)
+N <- 200000
+x1 <- runif(N, -60, 60)
+x2 <- runif(N, -60, 60)
+treat <- x1 >= 0 & x2 >= 0
+y <- 50 + 0.4 * x1 - 0.3 * x2 + 5 * treat # 効果はどこでも 5
+r <- sqrt((x1 - corner)^2 + x2^2)         # 境界の点 (corner, 0) までの距離
+w <- pmax(0, 1 - r / h)                   # 三角カーネル
+
+location <- lm(y ~ treat * (I(x1 - corner) + x2), weights = w, subset = w > 0)
+distance <- lm(y ~ treat * r, weights = w, subset = w > 0)
+cat("位置を使う:", round(coef(location)[["treatTRUE"]], 2),
+    " 距離を使う:", round(coef(distance)[["treatTRUE"]], 2), " 本当の効果: 5\n")
+
+near <- r < 35
+m <- tapply(y[near], list(floor(r[near]), treat[near]), mean)
+at <- as.numeric(rownames(m)) + 0.5
+plot(at, m[, "TRUE"], pch = 16, cex = 0.7, col = "#2a78d6", xlim = c(0, 42), ylim = extendrange(m),
+     xlab = "境界の点までの距離", ylab = "結果の平均")
+points(at, m[, "FALSE"], pch = 16, cex = 0.7, col = "#eb6834")
+for (g in c(TRUE, FALSE)) {
+  lines(c(0, h), predict(distance, data.frame(treat = g, r = c(0, h))), lwd = 2, col = if (g) "#2a78d6" else "#eb6834")
+}
+abline(v = corner, lty = 3)
+text(35, m[nrow(m), ], c("比較群", "処置群"), pos = 4)
+```
+
+同じことを Python（ブラウザの中の Pyodide）でも試せる。`corner` と `h` を書き換えて「Run Code」を押す。
+
+```{pyodide}
+import numpy as np
+import pandas as pd
+import statsmodels.formula.api as smf
+
+corner, h = 6, 20  # 境界の点の、折れ目からの距離と帯域
+rng = np.random.default_rng(6)
+d = pd.DataFrame(rng.uniform(-60, 60, (200000, 2)), columns=["x1", "x2"])
+d["treat"] = ((d["x1"] >= 0) & (d["x2"] >= 0)).astype(int)
+d["y"] = 50 + 0.4 * d["x1"] - 0.3 * d["x2"] + 5 * d["treat"]  # 効果はどこでも 5
+d["u1"] = d["x1"] - corner
+d["r"] = np.hypot(d["u1"], d["x2"])
+d = d[d["r"] < h]
+w = 1 - d["r"] / h  # 三角カーネル
+
+location = smf.wls("y ~ treat * (u1 + x2)", data=d, weights=w).fit().params["treat"]
+distance = smf.wls("y ~ treat * r", data=d, weights=w).fit().params["treat"]
+print(f"位置を使う: {location:.2f}  距離を使う: {distance:.2f}  本当の効果: 5")
+```
+
+## 落とし穴
+
+- **最も近い境界までの距離だけで「近い」と言わない。** 境界から同じ距離でも、北の端と南の端の住民は互いに遠い。最短距離は、境界に沿った位置の違いを捨ててしまう（Keele and Titiunik 2015）。
+- **距離を使うなら、折れ目をソフトに伝える。** `rd2d.distance` の既定は、境界がなめらかだとみなして帯域を選ぶ。折れ目の場所が分かれば `kink.position`、分からなければ `kink.unknown = TRUE` を指定する。次数を上げても代わりにならない（Cattaneo, Titiunik, and Yu 2026b）。
+- **同じ境界で変わる別の制度を調べる。** 地理的な境界では複数の処置が同時に変わることが多く、追加の仮定がなければ、知りたい処置の効果だけを取り出せない（Keele and Titiunik 2015）。
+- **境界をまたいだ住み分けを疑う。** 学校の質や住宅の値段が境界で変わるなら、人は境界に合わせて住む場所を選ぶ。処置の前に決まっていた変数を結果にして、効果が0になるかを境界の点ごとに確かめる（Keele and Titiunik 2015）。
+- **地理データでは、観測が独立とは限らない。** 上の方法の理論は、独立に抜いた標本を前提にしている。近くの人どうしの結果が似ていると、標準誤差が正しくない恐れがある（Cattaneo, Titiunik, and Yu 2026c）。
+
+## 参考文献
+
+- Cattaneo, M. D., Titiunik, R., & Yu, R. R. (2026a). Boundary discontinuity designs: Theory and practice. arXiv:2511.06474.
+- Cattaneo, M. D., Titiunik, R., & Yu, R. R. (2026b). Estimation and inference in boundary discontinuity designs: Distance-based methods. *Journal of Econometrics*, 256, 106266.
+- Cattaneo, M. D., Titiunik, R., & Yu, R. R. (2026c). Estimation and inference in boundary discontinuity designs: Location-based methods. arXiv:2505.05670.
+- Keele, L. J., & Titiunik, R. (2015). Geographic boundaries as regression discontinuities. *Political Analysis*, 23(1), 127–155.

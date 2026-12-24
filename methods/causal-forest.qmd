@@ -1,0 +1,325 @@
+---
+title: "効果の違いを見つける：因果フォレストと割当ルール"
+subtitle: "誰に効果が大きいかを機械学習で予測し、その予測が当たるかを別のデータで確かめる"
+format: live-html
+engine: knitr
+---
+
+{{< include ../_extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| include: false
+source("R/setup.R")
+library(grf)
+library(policytree)
+library(fixest)
+data(schoolrct, package = "grf")
+```
+
+## 何を推定するか
+
+共変量 $X$ が同じ人たちの中での平均処置効果を、条件付き平均処置効果（CATE）$\tau(x) = E[Y(1) - Y(0) \mid X = x]$ と呼ぶ。因果フォレストは、処置の効果の差が大きくなるところで標本を枝分かれさせる木を多数作り、$\tau(x)$ を予測する（Wager and Athey 2018; Athey, Tibshirani, and Wager 2019）。
+
+ただし、1人ずつの予測値はノイズを多く含む。このページで推定して検定するのは、予測値を使って作った次の要約である。
+
+- **平均処置効果（ATE）**：全員についての平均。
+- **GATES**：予測した効果の順に人を5つの組に分けたときの、組ごとの平均の効果。
+- **割当ルールの利得**：ルールが選んだ人に処置を配ると、同じ人数をくじで選ぶより結果の平均がどれだけ上がるか。
+
+## 識別の仮定
+
+- **無作為な割り当て**：処置は無作為に割り当てられ、その確率が分かっている。観察データなら、無交絡と重なりの仮定が代わりに要る。
+- **SUTVA**：ある人の処置が、ほかの人の結果に影響しない。下の例では学校ごとに割り当てているので、同じ学校の中で影響し合っても問題にならない。
+- **共変量は処置の前のもの**：処置で変わる変数を使うと、組の分け方に処置の結果が混ざる。
+- **予測と評価のデータが別**：効果を予測する関数は、組ごとの効果を計るデータとは別のデータで学習する。
+
+## 最近の論文で変わったこと
+
+- **1人ずつの効果ではなく、要約を推定する。** 因果フォレストの理論は、条件がそろえば $\tau(x)$ そのものの信頼区間を作れることを示した（Wager and Athey 2018）。Chernozhukov, Demirer, Duflo, and Fernández-Val (2025) は、共変量が多いとその条件は確かめようがないとして、機械学習の予測を $\tau(x)$ の粗い代理とだけみなす。代理が不正確でも、別のデータで計った GATES や、効果の大きい組と小さい組の特徴の比較（CLAN）は正しく推測できる。
+- **分割をくり返し、中央値でまとめる。** 標本を学習用と評価用に分けると、結果は分け方の乱数で動く。同じ論文は分割を250回くり返し、点推定と信頼区間の両端をそれぞれ中央値で報告した。Imai and Li (2025) は、くり返しの計算が重いことを指摘し、1回の分割を交差適合で使い回す別の方法を示している。
+- **順位づけとルールを、それ自体として評価する。** RATE は、優先順位の高い人ほど効果が大きいかを1つの数で表す（Yadlowsky et al. 2025）。Athey and Wager (2021) は、浅い決定木のような単純なルールに限ったうえで最もよいものを選ぶ方法と、選んだルールが最良のルールからどれだけ劣りうるかの保証を示した。
+- **対象の選び方に使われ始めた。** Bertrand, Crépon, Marguerie, and Premand (2026) は、コートジボワールの公共事業の実験で、対象の選び方を変えると厚生が大きく上がりうることを示した。2021年のワーキングペーパー版では、事業の期間中の所得への効果は、予測した効果の上位4分の1で下位4分の1の2.2倍あり、女性だけ、または元の所得が低いと予測される人だけを選ぶ単純なルールでも、費用対効果が30〜52%よくなるとしている。
+
+## 実データの例：高校の金融教育
+
+`grf` パッケージの `schoolrct` は、ブラジルの高校で行われた金融教育の実験のデータである（Bruhn et al. 2016）。学校ごとに、金融教育を行うかどうかを無作為に決めた。結果は、実施後の金融知識の試験の得点である。共変量は処置の前に聞いた13個で、性別、親の学歴、落第の経験、現金給付の受給、貯蓄の意向の指数、お金の自己管理の指数（financial autonomy）などが入る。お金の自己管理の指数は、お金の使い方を自分で考えて決められるかを15の質問で測ったものである（平均 `r round(mean(schoolrct$financial.autonomy.index, na.rm = TRUE))`、標準偏差 `r round(sd(schoolrct$financial.autonomy.index, na.rm = TRUE))`）。元の論文は892校・約25,000人を分析した。このデータは `grf` の作者が例のために加工したもので、人数が少ない。
+
+```{r}
+data(schoolrct, package = "grf")
+y <- schoolrct$outcome.test.score
+w <- schoolrct$treatment
+school <- schoolrct$school
+X <- schoolrct[, -(1:3)]
+c(生徒 = length(y), 学校 = length(unique(school)))
+```
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+# 学校をひとまとまりとして森を作る。割り当ての確率は設計から 0.5
+cf <- causal_forest(X, y, w, W.hat = 0.5, clusters = school,
+                    num.trees = 500, num.threads = 2, seed = 1)
+average_treatment_effect(cf)
+score <- get_scores(cf) # 1人ずつの AIPW スコア。平均すると ATE になる
+
+# 学校の3分の2で予測とルールを学習し、残りの学校で評価する
+summarise <- function(est, se) c(est = est, lo = est - 1.96 * se, hi = est + 1.96 * se)
+validate <- function(s) {
+  set.seed(s)
+  ids <- unique(school)
+  train <- school %in% sample(ids, round(2 / 3 * length(ids)))
+  fit <- causal_forest(X[train, ], y[train], w[train], W.hat = 0.5, clusters = school[train],
+                       num.trees = 250, num.threads = 2, seed = s)
+  ev <- data.frame(id = which(!train), score = score[!train], school = school[!train],
+                   pred = predict(fit, X[!train, ], num.threads = 2)$predictions)
+  ev$group <- factor(cut(rank(ev$pred, ties.method = "first"), 5, labels = FALSE))
+
+  # GATES：組ごとの平均と、最も大きい組と小さい組の差。標準誤差は学校でクラスターする
+  means <- feols(score ~ 0 + group, ev, cluster = ~school)
+  gap <- feols(score ~ group, ev, cluster = ~school)
+  rate <- rank_average_treatment_effect.fit(ev$score, ev$pred, clusters = ev$school)
+
+  # 割当ルール：平均を引いたスコアの合計が最大になる木を探す（欠測のない生徒だけ）
+  ok <- complete.cases(X)
+  own <- get_scores(fit)[ok[train]]
+  own <- own - mean(own)
+  rules <- lapply(1:2, \(depth) {
+    tree <- policy_tree(X[train & ok, ], cbind(0, own), depth = depth, split.step = 5)
+    new <- ev[ok[ev$id], ]
+    chosen <- predict(tree, X[new$id, ]) == 2
+    # 利得は、選ばれるか（0か1）とスコアの共分散。両方から平均を引き、平均を推定した誤差も標準誤差に入れる
+    new$gain <- (chosen - mean(chosen)) * (new$score - mean(new$score))
+    gain <- feols(gain ~ 1, new, cluster = ~school)
+    root <- tree$nodes[[1]]
+    list(first = tree$columns[root$split_variable],
+         low = tree$nodes[[root$left_child]]$action == 2, # 値の低い側の生徒を選ぶか
+         same = mean((predict(tree, X[train & ok, ]) == 2) * own),
+         new = summarise(coef(gain)[[1]], se(gain)[[1]]))
+  })
+  list(ev = ev, rules = rules, est = rbind(
+    t(mapply(summarise, coef(means), se(means))),
+    gap = summarise(coef(gap)[["group5"]], se(gap)[["group5"]]),
+    rate = summarise(rate$estimate, rate$std.err)
+  ))
+}
+splits <- lapply(1:7, validate) # 計算を軽くするため7回だけくり返す
+
+# 分割についての中央値（点推定と、区間の両端のそれぞれ）
+all_est <- simplify2array(lapply(splits, `[[`, "est"))
+med <- apply(all_est, 1:2, median)
+round(med, 2)
+```
+
+## Python
+
+```{r}
+#| include: false
+forest_df <- data.frame(y, w, school, y_hat = cf$Y.hat, tau_hat = cf$predictions[, 1])
+first_ev <- splits[[1]]$ev[, c("id", "group")]
+first_ev$group <- as.integer(first_ev$group)
+```
+
+```{python}
+import statsmodels.formula.api as smf
+
+# R の森の予測値（結果 y_hat と効果 tau_hat）と、1つ目の分割の組を受け取る
+d, first = r.forest_df, r.first_ev
+e = 0.5  # 割り当ての確率
+
+# AIPW スコア：予測した効果に、残差を割り当ての確率で重み付けして足す
+resid = d["y"] - d["y_hat"] - (d["w"] - e) * d["tau_hat"]
+d["score"] = d["tau_hat"] + (d["w"] - e) / (e * (1 - e)) * resid
+ate = smf.ols("score ~ 1", d).fit(cov_type="cluster", cov_kwds={"groups": d["school"]})
+print(f"ATE: {ate.params['Intercept']:.3f}（標準誤差 {ate.bse['Intercept']:.3f}）")
+
+# GATES：評価用の学校で、予測した効果の5つの組について平均の差を取る
+ev = d.iloc[first["id"].astype(int) - 1].assign(group=first["group"].to_numpy())
+gates = smf.ols("score ~ C(group)", ev).fit(cov_type="cluster", cov_kwds={"groups": ev["school"]})
+gap = "C(group)[T.5]"
+print(f"最も大きい組 − 最も小さい組: {gates.params[gap]:.3f}（標準誤差 {gates.bse[gap]:.3f}）")
+```
+
+Python にも `econml` に因果フォレストの実装があるが、乱数と実装が違い、同じ森にはならない。ここでは R の森の予測値を受け取り、スコアの平均と GATES の回帰が R の値と一致することを確かめた。
+
+:::
+
+```{r}
+#| include: false
+ate <- average_treatment_effect(cf)
+gap_splits <- all_est["gap", , ]
+n_sig <- sum(gap_splits["lo", ] > 0)
+covers_zero <- function(v) if (v[["lo"]] <= 0 && v[["hi"]] >= 0) "0 を含む" else "0 を含まない"
+show_ci <- \(v, digits = 1) sprintf("%.*f〜%.*f", digits, v[["lo"]], digits, v[["hi"]])
+
+record(
+  "causal-forest",
+  method = "因果フォレストと割当ルール",
+  page = "methods/causal-forest.html",
+  data = "grf::schoolrct（ブラジルの高校851校、17,299人）",
+  question = "金融教育は高校生の金融知識を上げたか。効果は生徒によって違うか",
+  estimand = "ATE（得点）",
+  estimate = ate[["estimate"]],
+  se = ate[["std.err"]],
+  estimator = "因果フォレストの AIPW（grf、学校でクラスター）",
+  recent = "Chernozhukov, Demirer, Duflo, and Fernández-Val (2025, Econometrica)",
+  published = 4.35, # grf の公式の文書（The grf guide）が同じデータで報告している値
+  ate = ate[["estimate"]],
+  ate_python = reticulate::py$ate$params[["Intercept"]],
+  gates_gap_median = med[["gap", "est"]],
+  gates_gap_first = gap_splits[["est", 1]],
+  gates_gap_first_python = reticulate::py$gates$params[["C(group)[T.5]"]],
+  # 割り当ての確率が分かっているので、森の乱数を6通り変えても 4.364〜4.367 だった。外れたら CI が公開を止める
+  expect = c(4.34, 4.39)
+)
+```
+
+金融教育は、得点を平均で `r sprintf("%.2f", ate[["estimate"]])` 点（標準誤差 `r sprintf("%.2f", ate[["std.err"]])`）上げた。得点の標準偏差の `r sprintf("%.2f", ate[["estimate"]] / sd(y))` 倍にあたる。[`grf` の公式の文書](https://grf-labs.github.io/grf/articles/grf_guide.html)が同じデータで報告している値は4.35点（標準誤差0.52）で、これと合う。
+
+### 効果の大きい生徒を見つけられたか
+
+```{r}
+#| echo: false
+#| fig-cap: "予測した効果で分けた5つの組の、評価用の学校での平均の効果（GATES）。橙の点は7回の分割の1回ずつ、青の点と線は中央値と、95%信頼区間の両端の中央値。破線は全員の平均。"
+groups <- paste0("group", 1:5)
+per_split <- data.frame(group = rep(1:5, 7), est = as.vector(all_est[groups, "est", ]))
+ggplot(data.frame(group = 1:5, med[groups, ]), aes(group, est)) +
+  geom_hline(yintercept = ate[["estimate"]], linetype = "dashed", linewidth = 0.3) +
+  geom_point(data = per_split, size = 1.4, colour = col_second, alpha = 0.7, position = position_nudge(x = 0.12)) +
+  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0, linewidth = 0.6, colour = col_main) +
+  geom_point(size = 2.8, colour = col_main) +
+  scale_x_continuous(breaks = 1:5, labels = c("1（最も小さい）", 2:4, "5（最も大きい）")) +
+  labs(x = "予測した効果の組", y = "得点への平均の効果")
+```
+
+効果が最も大きいと予測した組と最も小さいと予測した組の差は、7回の分割の中央値で `r sprintf("%.1f", med["gap", "est"])` 点だった。95%区間の両端の中央値は `r show_ci(med["gap", ])` 点で、`r covers_zero(med["gap", ])`。この区間が正しい値を含む確率について、弱い条件のもとで理論が保証するのは90%以上である。著者らのシミュレーションでは95%を上回った（Chernozhukov et al. 2025）。RATE の中央値も `r sprintf("%.2f", med["rate", "est"])`（`r show_ci(med["rate", ], 2)`）で、`r covers_zero(med["rate", ])`。
+
+分割によって結論は変わる。差は `r sprintf("%.1f", min(gap_splits["est", ]))` 点から `r sprintf("%.1f", max(gap_splits["est", ]))` 点まで動き、7回のうち `r n_sig` 回は95%区間が0より上にあった。`r if (n_sig > 0) "その回だけを報告していたら、「誰に効くかが分かった」と書いていたことになる。"`
+
+```{r}
+#| echo: false
+clan_vars <- c(`お金の自己管理の指数` = "financial.autonomy.index", `貯蓄の意向の指数` = "intention.to.save.index",
+               `女子の割合` = "is.female", `現金給付を受ける世帯の割合` = "family.receives.cash.transfer")
+clan <- sapply(clan_vars, \(v) sapply(c("1", "5"), \(g)
+  median(sapply(splits, \(s) mean(X[s$ev$id[s$ev$group == g], v], na.rm = TRUE)))))
+data.frame(特徴 = names(clan_vars), `最も小さい組` = clan["1", ], `最も大きい組` = clan["5", ], check.names = FALSE) |>
+  knitr::kable(digits = 2, row.names = FALSE)
+```
+
+表は、2つの組の生徒の特徴の平均（分割の中央値）である。効果が大きいと予測した組では、お金の自己管理の指数が低い。差がはっきりしない以上、この違いは次の実験で確かめる仮説にとどまる。
+
+### 単純なルールで対象を選ぶ
+
+一部の生徒にしか実施できないとして、誰に実施するかを浅い決定木で決める。利得は、ルールで選んだ生徒に実施したときの得点の平均（全員についての平均）が、同じ人数をくじで選んだときより何点高いかである。
+
+```{r}
+#| echo: false
+rule <- \(depth, name) sapply(splits, \(s) s$rules[[depth]][[name]])
+new_ci <- lapply(1:2, \(k) apply(rule(k, "new"), 1, median))
+n_autonomy <- sum(rule(1, "first") == "financial.autonomy.index" & rule(1, "low"))
+data.frame(
+  `木の深さ` = c("1（条件が1つ）", "2（条件が2段）"),
+  `学習した学校での利得` = sprintf("%.2f", sapply(1:2, \(k) median(rule(k, "same")))),
+  `別の学校での利得` = sprintf("%.2f", sapply(new_ci, `[[`, "est")),
+  `95%区間の両端の中央値` = sapply(new_ci, show_ci, 2),
+  check.names = FALSE
+) |>
+  knitr::kable(align = "lrrr")
+```
+
+条件を増やした木は、学習した学校では `r sprintf("%.2f", median(rule(2, "same")))` 点の利得を上げたように見えるが、別の学校では `r sprintf("%.2f", new_ci[[2]][["est"]])` 点だった。複雑なルールほど、学習したデータの偶然に合わせやすい。`r if (all(sapply(new_ci, \(v) v[["lo"]] <= 0))) "どちらの深さでも区間は0 を含み、くじで選ぶより得点が上がるとは言い切れない。"`深さ1の木は、7回のうち `r n_autonomy` 回で、お金の自己管理の指数が低い生徒を選ぶルールになった。
+
+## ブラウザで試す：同じデータで確かめると
+
+スライダーを動かすと、ブラウザの中の R（webR）が、処置を無作為に割り当てた1,000人のデータを50回作る。半分の500人で、処置と共変量の交互作用を入れた回帰から効果を予測し、予測の大きさで5つの組に分ける。組ごとの効果を、学習に使った500人と、残りの500人のそれぞれで計る。「本当の効果の違い」が0なら、どの組の効果も1である。それでも学習に使ったデータでは、組の順に効果が大きくなって見える。共変量を増やすほど、この見かけの差は大きくなる。
+
+```{ojs}
+//| echo: false
+viewof het = Inputs.range([0, 1], {value: 0, step: 0.1, label: "本当の効果の違い"})
+viewof p = Inputs.range([2, 40], {value: 20, step: 1, label: "共変量の数"})
+```
+
+```{webr}
+#| autorun: true
+#| fig-width: 7
+#| fig-height: 4
+#| input:
+#|   - het
+#|   - p
+set.seed(1)
+n <- 1000
+one <- function() {
+  X <- matrix(rnorm(n * p), n)
+  w <- rbinom(n, 1, 0.5)
+  y <- X[, 1] + (1 + het * X[, 1]) * w + rnorm(n, sd = 2) # 本当の効果は 1 + het × X1
+  a <- 1:(n / 2) # 学習に使う半分
+  b <- lm.fit(cbind(1, X, w, w * X)[a, ], y[a])$coefficients
+  pred <- drop(cbind(1, X) %*% b[(p + 2):(2 * p + 2)])
+  gates <- function(i) {
+    g <- cut(rank(pred[i]), 5, labels = FALSE)
+    sapply(1:5, function(k) mean(y[i][g == k & w[i] == 1]) - mean(y[i][g == k & w[i] == 0]))
+  }
+  cbind(gates(a), gates(-a))
+}
+m <- Reduce(`+`, replicate(50, one(), simplify = FALSE)) / 50
+cat(sprintf("最も大きい組と小さい組の差: 学習と同じデータ %.2f、別のデータ %.2f\n",
+            m[5, 1] - m[1, 1], m[5, 2] - m[1, 2]))
+
+plot(1:5, m[, 1], type = "b", pch = 19, col = "#eb6834", xlim = c(1, 6.2), xaxt = "n",
+     ylim = extendrange(c(m, 0, 2), f = 0.1), xlab = "予測した効果の組（5 が最も大きい）", ylab = "平均の効果")
+axis(1, at = 1:5)
+lines(1:5, m[, 2], type = "b", pch = 19, col = "#2a78d6")
+segments(1, 1, 5, 1, lty = 2)
+v <- if (m[5, 1] >= m[5, 2]) c(-0.3, 1.3) else c(1.3, -0.3) # 名前が重ならないよう、上の線は上に書く
+text(5.15, m[5, 1], "同じデータ", adj = c(0, v[1]), col = "#eb6834")
+text(5.15, m[5, 2], "別のデータ", adj = c(0, v[2]), col = "#2a78d6")
+```
+
+割当ルールでも同じことが起きる。次の Python（ブラウザの中の Pyodide）では、効果が大きいと予測した上位3割に処置を配る。学習に使ったデータで計った効果は、新しい人たちで実際に得られる効果より大きく出る。`n` を増やすと2つは近づく。
+
+```{pyodide}
+import numpy as np
+
+n, het = 500, 0.3  # 実験の人数と、本当の効果の違い
+share, p = 0.3, 10  # 処置を配る割合と、共変量の数
+rng = np.random.default_rng(1)
+same, new = [], []
+for _ in range(200):
+    X = rng.normal(size=(n, p))
+    w = rng.integers(0, 2, n)
+    y = X[:, 0] + (1 + het * X[:, 0]) * w + rng.normal(0, 2, n)  # 効果の平均は1
+    Z = np.column_stack([np.ones(n), X])
+    b = np.linalg.lstsq(np.hstack([Z, w[:, None] * Z]), y, rcond=None)[0][p + 1:]
+    # 学習に使った人のうち、予測の上位3割の効果（処置群と比較群の差）
+    top = Z @ b >= np.quantile(Z @ b, 1 - share)
+    same.append(y[top & (w == 1)].mean() - y[top & (w == 0)].mean())
+    # 新しい10,000人に同じルールを当てたときの、選ばれた人の本当の効果
+    X_new = rng.normal(size=(10_000, p))
+    pred = np.column_stack([np.ones(10_000), X_new]) @ b
+    new.append(1 + het * X_new[pred >= np.quantile(pred, 1 - share), 0].mean())
+
+print("くじで選んだ人の平均の効果: 1.00")
+print(f"ルールで選んだ人の平均の効果: 学習に使ったデータ {np.mean(same):.2f}、新しい人たち {np.mean(new):.2f}")
+```
+
+## 落とし穴
+
+- **予測値のばらつきは、効果の違いの証拠にならない。** 上の例の森は、生徒ごとの効果を `r sprintf("%.1f", quantile(cf$predictions, 0.1))` 点（下から10%）から `r sprintf("%.1f", quantile(cf$predictions, 0.9))` 点（上から10%）まで違うと予測した。それでも、別の学校で計った組の差の区間は`r covers_zero(med["gap", ])`。違いがあると言うのは、評価用のデータの GATES や RATE で確かめてからにする（Chernozhukov et al. 2025; Yadlowsky et al. 2025）。
+- **交差検証の検定統計量をそのまま足し合わせない。** 予測と評価の役を入れ替えると、学習用のデータが重なるので検定統計量が互いに相関し、違いが無くても有意になりやすい。[`grf` の文書](https://grf-labs.github.io/grf/articles/rate_cv.html)のシミュレーションでは、違いの無いデータで5%の検定が16.8%棄却した。分割の中央値を使うか、使うデータを順に増やす方法（Wager 2024）を使う。
+- **割り当てた単位で分ける。** 学校ごとに処置を決めた実験で生徒を無作為に分けると、同じ学校の生徒が学習と評価の両方に入る。森の標本抽出も、分割も、標準誤差も、学校の単位にする（Athey and Wager 2019）。
+- **効果の大きい組の特徴を、違いの原因と読まない。** CLAN が示すのは、効果の大きさと一緒に動く特徴である。お金の自己管理の指数を変えれば効果が変わる、とは言えない（Chernozhukov et al. 2025）。
+- **違いを見つけるには、平均の効果より大きい標本が要る。** 大事だと考える違いが前もってあるなら、機械学習に探させず、分析計画に書いて検定するほうが検出力が高い（Chernozhukov et al. 2025）。`grf` では `best_linear_projection()` が、決めた変数と効果の関係を検定する。
+
+## 参考文献
+
+- Athey, S., Tibshirani, J., & Wager, S. (2019). Generalized random forests. *Annals of Statistics*, 47(2), 1148–1178.
+- Athey, S., & Wager, S. (2019). Estimating treatment effects with causal forests: An application. *Observational Studies*, 5(2), 37–51.
+- Athey, S., & Wager, S. (2021). Policy learning with observational data. *Econometrica*, 89(1), 133–161.
+- Bertrand, M., Crépon, B., Marguerie, A., & Premand, P. (2026). Do workfare programs live up to their promises? Experimental evidence from Côte d'Ivoire. *American Economic Journal: Applied Economics*, 18(4), 112–153.
+- Bruhn, M., de Souza Leão, L., Legovini, A., Marchetti, R., & Zia, B. (2016). The impact of high school financial education: Evidence from a large-scale evaluation in Brazil. *American Economic Journal: Applied Economics*, 8(4), 256–295.
+- Chernozhukov, V., Demirer, M., Duflo, E., & Fernández-Val, I. (2025). Fisher–Schultz Lecture: Generic machine learning inference on heterogeneous treatment effects in randomized experiments, with an application to immunization in India. *Econometrica*, 93(4), 1121–1164.
+- Imai, K., & Li, M. L. (2025). A comment on: "Fisher–Schultz Lecture: Generic machine learning inference on heterogeneous treatment effects in randomized experiments, with an application to immunization in India" by Victor Chernozhukov, Mert Demirer, Esther Duflo, and Iván Fernández-Val. *Econometrica*, 93(4), 1165–1170.
+- Wager, S. (2024). *Sequential validation of treatment heterogeneity*. arXiv:2405.05534. Published as a comment in *Econometrica*, 93(4), 1171–1176 (2025).
+- Wager, S., & Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association*, 113(523), 1228–1242.
+- Yadlowsky, S., Fleming, S., Shah, N., Brunskill, E., & Wager, S. (2025). Evaluating treatment prioritization rules via rank-weighted average treatment effects. *Journal of the American Statistical Association*, 120(549), 38–51.

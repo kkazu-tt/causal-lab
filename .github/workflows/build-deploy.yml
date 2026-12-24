@@ -76,6 +76,9 @@ jobs:
           quarto add "r-wasm/quarto-live@${tag}" --no-prompt
           echo "QUARTO_LIVE_TAG=${tag}" >> "$GITHUB_ENV"
 
+      - name: 新着の論文を集める
+        run: python3 scripts/fetch_papers.py
+
       - name: 描画
         run: quarto render
 

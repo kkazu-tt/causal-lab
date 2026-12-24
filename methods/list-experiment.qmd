@@ -1,0 +1,313 @@
+---
+title: "リスト実験"
+subtitle: "言いにくいことを、当てはまる項目の数だけ答えてもらって間接に尋ねる"
+format: live-html
+engine: knitr
+---
+
+{{< include ../_extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| include: false
+source("R/setup.R")
+library(list)
+library(estimatr)
+```
+
+## 何を推定するか
+
+差別的な態度や違法な行為のように、直接尋ねると正直に答えにくいこと（敏感項目）に「はい」と答える人の割合を推定する。
+
+回答者を無作為に2つに分ける。対照群には無難な項目を J 個、処置群には同じ J 個に敏感項目を1つ足した J + 1 個を見せる。どちらにも、当てはまる項目の**数だけ**を答えてもらう。どれに当てはまるかは調査者にも分からないので、答えやすくなる。数の平均の差（処置群 − 対照群）が、敏感項目に「はい」と答える人の割合になる。
+
+## 識別の仮定
+
+- **無作為な割り当て**：どちらのリストを見せるかは無作為に決まる。
+- **設計効果がない**：敏感項目を足しても、残りの J 個に「はい」と答える数は変わらない。
+- **敏感項目に嘘をつかない**：処置群で全部に当てはまる人は、正直に J + 1 と答えると本音が知られるので、J と答えるかもしれない（天井効果）。敏感項目だけに当てはまる人が 0 と答えることもある（床効果）。どちらも割合を小さく見せる。
+
+3つがそろえば、平均の差は偏りのない推定になる（Blair and Imai 2012）。
+
+## 最近の論文で変わったこと
+
+- **尋ね方を変えると、結論が変わる例が出た。** Becker (2026) は、米国の白人3,496人に、近所の住宅建設への賛否を尋ねた。入居する家族の人種を無作為に変える要因実験では、黒人の家族を示しても反対は増えず、賛成が4.1ポイント（標準誤差1.7）増えた。同じ人たちへのリスト実験では、「白人でない人が近所に越してくること」を心配する人が18.5%（標準誤差6.0）と推定された。Becker は、食い違いの理由を2つ挙げる。1つは、要因実験では差別的と見られないように答えた人がいたことである（決め手になる証拠はないと断っている）。もう1つは、2つの方法は推定するものが違うことである。要因実験が測るのは、賛成と反対に動く人が打ち消し合ったあとの正味の効果で、リスト実験が測るのは、その心配を持つ人の割合である。要因実験で効果が出なくても、偏見を持つ人がいないとは言えない。
+- **直接の質問の答えを、捨てずに事前情報として使う。** リスト実験は推定のぶれが大きい。Lu and Traunmüller (2026) は、同じことを直接尋ねた答えなどを事前分布にするベイズ推定を示した。ニカラグアの票の買収の例では、直接の質問2つの答えを事前分布にすると、割合の推定の分散が82%減った。直接の答えには偏りがあるので、2つの推定の食い違いが大きいほど事前分布を広げる方法（conjugate-distance prior）も、標本調査の研究から取り入れた。
+- **リスト実験を使うかどうかを、先に見積もる。** Blair, Coppock, and Moor (2020) は過去30年のリスト実験をまとめ、直接の質問の偏りは多くの題材で10ポイントより小さいとした。1,000人の調査なら、偏りが5.5ポイントを超えないかぎり、直接の質問のほうが真の値に近い（平均二乗誤差で比べた場合）。
+
+## 実データの例：1991年の人種と政治の調査
+
+`list` パッケージの `affirm` と `race` は、1991年に米国で行われた National Race and Politics Survey の白人の回答者のデータで、Blair and Imai (2012) が使った。「腹が立つこと、気に障ること」がいくつあるかを尋ねている。対照の3項目は、ガソリン税の引き上げ、プロ選手の100万ドルを超える年俸、大企業による環境汚染である。敏感項目は次の2つで、対照群は共通である。
+
+- `affirm`：黒人の指導者が政府にアファーマティブ・アクション（積極的な差別是正措置）を求めること
+- `race`：隣に黒人の家族が越してくること
+
+```{r}
+data(affirm, package = "list")
+data(race, package = "list")
+affirm$treat <- as.integer(affirm$treat)
+count <- function(y) table(factor(y, levels = 0:4))
+cbind( # 行は答えた数、列は人数
+  対照群 = count(affirm$y[affirm$treat == 0]),
+  是正措置 = count(affirm$y[affirm$treat == 1]),
+  隣に黒人の家族 = count(race$y[race$treat == 1])
+)
+```
+
+### 平均の差
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+dim_affirm <- lm_robust(y ~ treat, data = affirm) # 標準誤差は HC2
+dim_race <- lm_robust(y ~ treat, data = race)
+
+# 回答者の特徴との関係を線形で見る。treat との交互作用が、敏感項目の側の係数になる
+lin <- ictreg(y ~ south + age + male + college, data = affirm,
+              treat = "treat", J = 3, method = "lm")
+
+rbind(
+  是正措置 = summary(dim_affirm)$coefficients["treat", 1:2],
+  隣に黒人の家族 = summary(dim_race)$coefficients["treat", 1:2]
+)
+round(cbind(係数 = lin$par.treat, 標準誤差 = lin$se.treat), 3)
+```
+
+## Python
+
+```{python}
+import statsmodels.formula.api as smf
+
+# R で読んだデータを reticulate でそのまま受け取る
+dim_affirm_py = smf.ols("y ~ treat", data=r.affirm).fit(cov_type="HC2")
+dim_race_py = smf.ols("y ~ treat", data=r.race).fit(cov_type="HC2")
+print(dim_affirm_py.summary().tables[1])
+print(dim_race_py.summary().tables[1])
+
+# 交互作用の係数が、R の ictreg（method = "lm"）の敏感項目の係数と一致する
+lin_py = smf.ols("y ~ treat * (south + age + male + college)", data=r.affirm).fit()
+print(lin_py.params.filter(like="treat").round(3))
+```
+
+:::
+
+```{r}
+#| include: false
+est <- unname(coef(dim_affirm)["treat"])
+est_se <- unname(dim_affirm$std.error["treat"])
+race_est <- unname(coef(dim_race)["treat"])
+race_se <- unname(dim_race$std.error["treat"])
+record(
+  "list-experiment",
+  method = "リスト実験",
+  page = "methods/list-experiment.html",
+  data = "list::affirm（米国の白人1,171人、1991年）",
+  question = "黒人の指導者がアファーマティブ・アクションを求めることに腹を立てる白人は、どれだけいるか",
+  estimand = "敏感項目に「はい」と答える人の割合",
+  estimate = est,
+  se = est_se,
+  estimator = "平均の差（estimatr）",
+  recent = "Becker (2026, PSRM)",
+  estimate_python = reticulate::py$dim_affirm_py$params[["treat"]],
+  se_python = reticulate::py$dim_affirm_py$bse[["treat"]],
+  race = race_est,
+  race_python = reticulate::py$dim_race_py$params[["treat"]],
+  lin_south = unname(lin$par.treat["south"]),
+  lin_south_python = reticulate::py$lin_py$params[["treat:south"]],
+  # Blair and Imai (2012) の表6 の公表値は 49.5%。外れたら CI が公開を止める
+  expect = c(0.49, 0.50)
+)
+covers_zero <- function(est, se) if (abs(est / se) < qnorm(0.975)) "0 を含む" else "0 を含まない"
+pct <- function(x) sprintf("%.1f%%", 100 * x)
+pt <- function(x) sprintf("%.1f", 100 * x)
+```
+
+是正措置を求められると腹が立つ人は `r pct(est)`（標準誤差 `r pt(est_se)` ポイント）、隣に黒人の家族が越してくると腹が立つ人は `r pct(race_est)`（同 `r pt(race_se)`）と推定される。どちらも Blair and Imai (2012) の表6 の値（49.5% と 6.8%）と一致する。後者の95%区間は`r covers_zero(race_est, race_se)`。
+
+### 設計効果の検定
+
+平均の差だけでは、仮定が崩れていても気づけない。仮定が正しければ、「対照の項目に当てはまる数」と「敏感項目に当てはまるか」の組ごとに、人の割合を推定できる。割合なのに負の値が出たら、設計効果を疑う。`ict.test` は、負の値が偶然の範囲かを検定する（Blair and Imai 2012）。
+
+```{r}
+#| output: false
+test_affirm <- ict.test(affirm$y, affirm$treat, J = 3)
+test_race <- ict.test(race$y, race$treat, J = 3)
+```
+
+```{r}
+#| fig-cap: "敏感項目に当てはまる人の割合を、対照の3項目に当てはまる数ごとに分けた推定値と95%信頼区間。4つを足すと平均の差になる。"
+types <- rbind(
+  data.frame(item = "是正措置", y = 0:3, test_affirm$pi.table[1:4, ]),
+  data.frame(item = "隣に黒人の家族", y = 0:3, test_race$pi.table[1:4, ])
+)
+ggplot(types, aes(y, est., colour = item)) +
+  geom_hline(yintercept = 0, linewidth = 0.3) +
+  geom_errorbar(aes(ymin = est. - 1.96 * s.e., ymax = est. + 1.96 * s.e.),
+                width = 0, linewidth = 0.6, position = position_dodge(width = 0.3)) +
+  geom_point(size = 2.5, position = position_dodge(width = 0.3)) +
+  scale_colour_manual(values = c(是正措置 = col_main, 隣に黒人の家族 = col_second), name = NULL) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(x = "対照の項目に当てはまる数", y = "全体に占める割合")
+```
+
+```{r}
+#| include: false
+verdict <- function(p) if (p < 0.05) "棄却される" else "棄却されない"
+# 天井と床の嘘を許したときの上限（Blair and Imai 2012 の式 A19）。下限は平均の差と同じ
+upper <- function(y, t) {
+  p0 <- function(k) mean(y[t == 0] <= k)
+  p1 <- function(k) mean(y[t == 1] <= k)
+  p0(0) + sum(sapply(1:2, function(k) p0(k) - p1(k))) + mean(y[t == 0] == 3)
+}
+upper_affirm <- upper(affirm$y, affirm$treat)
+all_three <- mean(affirm$y[affirm$treat == 0] == 3)
+```
+
+「隣に黒人の家族」では、敏感項目だけに当てはまる人の割合が `r pct(test_race$pi.table[1, 1])` と負になる。設計効果がないという帰無仮説は5%水準で`r verdict(test_race$p)`（ボンフェローニ補正後の p 値は `r round(test_race$p, 3)`）。是正措置では`r verdict(test_affirm$p)`（同 `r round(test_affirm$p, 3)`）。Blair and Imai (2012) も、是正措置だけを次の回帰に進めている。
+
+天井効果にも注意が要る。対照群の `r pct(all_three)` が3項目すべてに当てはまると答えていて、そのうち敏感項目にも当てはまる人は、処置群に入ると、正直に答えるかぎり本音を隠せない。対照の項目の全部に当てはまる人と1つも当てはまらない人が敏感項目に嘘をつくことを許すと、是正措置の割合は `r pct(est)` から `r pct(upper_affirm)` の間としか言えない（Blair and Imai 2012 の付録の上下限。標本の誤差は含まない）。
+
+### 誰が当てはまるか：共変量つきの回帰
+
+線形の回帰は、割合の予測が0〜1の外に出ることがある。Imai (2011) の最尤法は、敏感項目をロジット、対照の項目の数を二項分布でモデルにし、2つの群の情報をまとめて使う。
+
+```{r}
+ml <- ictreg(y ~ south + age + male + college, data = affirm,
+             treat = "treat", J = 3, method = "ml")
+round(cbind(係数 = ml$par.treat, 標準誤差 = ml$se.treat), 3)
+
+# 全員が南部にいた場合と、いなかった場合の予測の差（ほかの特徴は実際の値のまま）
+south_diff <- predict(ml, newdata = transform(affirm, south = 1),
+                      newdata.diff = transform(affirm, south = 0),
+                      avg = TRUE, se.fit = TRUE)
+```
+
+```{r}
+#| include: false
+sd_fit <- unname(unlist(south_diff$fit))[3]
+sd_se <- unname(unlist(south_diff$se.fit))[3]
+```
+
+係数は Blair and Imai (2012) の表7（対数オッズ。南部は 1.177、標準誤差 0.480）と一致する。割合に直すと、南部の人はほかの地域の人より `r pt(sd_fit)` ポイント（標準誤差 `r pt(sd_se)`）高い。線形の回帰では `r pt(lin$par.treat[["south"]])` ポイントである。最尤法のほうがぶれは小さいが、当てはめる分布と「嘘をつかない」仮定に強く頼る。
+
+### 直接の質問と組み合わせる
+
+`mis` は1994年の Multi-Investigator Survey のデータで、是正措置についての同じ敏感項目を、一部の人にはリスト（対照は4項目）で、別の人には直接尋ねている。Lu and Traunmüller (2026) の考え方を、割合1つだけの推定に当てはめる。論文の本体はロジットの回帰の係数に事前分布を置く（R の `bayeslist`）が、ここでは正規分布どうしの組み合わせに簡略化した。
+
+```{r}
+data(mis, package = "list")
+fit <- lm_robust(y ~ treat, data = subset(mis, list.data == 1))
+direct <- na.omit(mis$sensitive)
+list_est <- unname(coef(fit)["treat"])
+list_var <- unname(fit$std.error["treat"])^2
+direct_est <- mean(direct)
+direct_var <- var(direct) / length(direct)
+
+# 事前分布（平均 direct_est、分散 prior_var）とリスト実験を、分散の逆数で重み付けして平均する
+combine <- function(prior_var) {
+  w <- prior_var / (prior_var + list_var) # リスト実験にかかる重み
+  c(w * list_est + (1 - w) * direct_est, sqrt(w * list_var))
+}
+naive <- combine(direct_var)
+# conjugate-distance prior：2つの推定の食い違いが大きければ、その2乗まで分散を広げる
+distance <- combine(max((direct_est - list_est)^2, direct_var))
+```
+
+```{r}
+#| echo: false
+data.frame(
+  推定 = c("直接の質問", "リスト実験", "直接の質問をそのまま事前分布に", "食い違いの分だけ事前分布を広げる"),
+  割合 = c(direct_est, list_est, naive[1], distance[1]),
+  `標準誤差（事後の標準偏差）` = sqrt(c(direct_var, list_var, naive[2]^2, distance[2]^2)),
+  check.names = FALSE
+) |>
+  knitr::kable(digits = 3)
+```
+
+直接の答えをそのまま信じると、推定は直接の質問の側へ引き寄せられ、ぶれが小さいぶん偏りに気づきにくい。事前分布を広げると、推定はリスト実験の値に近いまま、事後分布の分散はリスト実験だけのときより `r round(100 * (1 - distance[2]^2 / list_var))`% 小さくなる。ただし、事前分布の幅をリスト実験の値から決めているので、調査をくり返したときのぶれは、これほどは減らない。下のシミュレーションで確かめられる。
+
+## ブラウザで試す：偏りとぶれのどちらを取るか
+
+本当の割合を50%にして、調査を500回くり返す。直接の質問では、人数を増やしても偏りが消えない。リスト実験は偏らないが、ぶれが大きい。既定の設定（1,000人、偏り10ポイント）ではリスト実験が勝つ。偏りを0にすると直接の質問が勝ち、2つを合わせた推定のぶれはリスト実験より小さくなる。偏りが大きいと（既定の10ポイントでも）、この簡略版では合わせる得がなくなり、少し偏りも残る。Lu and Traunmüller (2026) は、回帰の係数で行ったシミュレーションでは平均して偏らないと報告している。
+
+```{ojs}
+//| echo: false
+viewof n = Inputs.range([500, 4000], {value: 1000, step: 500, label: "回答者の数"})
+viewof bias = Inputs.range([0, 0.3], {value: 0.1, step: 0.01, label: "直接の質問での過少申告"})
+```
+
+```{webr}
+#| autorun: true
+#| fig-width: 7
+#| fig-height: 3
+#| input:
+#|   - n
+#|   - bias
+set.seed(1)
+truth <- 0.5
+one_survey <- function() {
+  # 対照の3項目は、それぞれ確率0.5で当てはまる。半分の人にだけ敏感項目を足す
+  y0 <- rbinom(n / 2, 3, 0.5)
+  y1 <- rbinom(n / 2, 3, 0.5) + rbinom(n / 2, 1, truth)
+  by_list <- mean(y1) - mean(y0)
+  v_list <- (var(y1) + var(y0)) / (n / 2)
+  direct <- mean(rbinom(n, 1, truth - bias))
+  v_direct <- direct * (1 - direct) / n
+  v_prior <- max((direct - by_list)^2, v_direct) # 食い違いの分だけ広げる
+  w <- v_prior / (v_prior + v_list)
+  c(direct, by_list, w * by_list + (1 - w) * direct)
+}
+est <- replicate(500, one_survey())
+rmse <- sqrt(rowMeans((est - truth)^2))
+range95 <- apply(est, 1, quantile, c(0.025, 0.975))
+
+col <- c("#eb6834", "#2a78d6", "#52514e")
+par(mar = c(4, 1, 1, 1))
+plot(rowMeans(est), 3:1, xlim = c(0.05, 0.75), ylim = c(0.6, 3.6), pch = 19, col = col,
+     yaxt = "n", xlab = "推定した割合（点は平均、線は500回の95%の範囲）", ylab = "")
+segments(range95[1, ], 3:1, range95[2, ], 3:1, col = col, lwd = 2)
+abline(v = truth, lty = 2)
+text(rowMeans(est), 3:1 + 0.3, col = col, labels = sprintf(
+  "%s（誤差 %.3f）", c("直接の質問", "リスト実験", "合わせた推定"), rmse))
+cat("誤差は、本当の割合からのずれの二乗平均平方根\n")
+```
+
+次の Python（ブラウザの中の Pyodide）では、よく読まずにでたらめな数を答える人を混ぜる。処置群のリストは1つ長いので、でたらめな数の平均も大きくなり、割合が高く出る。対照群に、誰にも当てはまらない項目（プラセボ項目）を足して長さをそろえると、この水増しは消える。
+
+```{pyodide}
+import numpy as np
+
+n, truth, careless = 200_000, 0.05, 0.10  # 人数、本当の割合、でたらめに答える人の割合
+rng = np.random.default_rng(1)
+treat = rng.integers(0, 2, n)
+y = rng.binomial(3, 0.5, n) + treat * rng.binomial(1, truth, n)
+random_answer = rng.random(n) < careless
+
+for name, control_items in [("ふつうの設計", 3), ("プラセボ項目を足した設計", 4)]:
+    items = np.where(treat == 1, 4, control_items)  # 見せる項目の数
+    answer = np.where(random_answer, rng.integers(0, items + 1), y)
+    est = answer[treat == 1].mean() - answer[treat == 0].mean()
+    print(f"{name}: {est:.3f}（本当の割合 {truth}）")
+```
+
+プラセボ項目を足しても、でたらめに答えた人の本音までは分からないので、割合は少し低く出る（Kuhn and Vivyan 2022）。
+
+## 落とし穴
+
+- **設計効果の検定に通っても、仮定が正しい証拠にはならない。** 検出力が足りないことも、逆向きの設計効果が打ち消し合うこともある（Blair and Imai 2012）。
+- **項目を数える手間が、別の誤りを生む。** Kuhn and Vivyan (2022) は、ニュージーランドとロンドンで、実際に投票したかを記録で確かめられる人にリスト実験を行った。どちらでも、回答全体の正確さは直接の質問のほうが高かった。項目を数えるときの誤りが、設計効果の検定のような通常の検査では見つからなかった。Riambau and Ostwald (2021) は、対照群にプラセボ項目を足してリストの長さをそろえることを勧める。
+- **対照の項目は、全部に当てはまる人も、1つも当てはまらない人も少なくなるように選ぶ。** 互いに負の相関を持つ項目を混ぜる（Blair and Imai 2012）。上の1991年の対照の項目は、この点で望ましくない。
+- **群どうしの比較には、とても大きな標本が要る。** 2,000人の調査で2つの群の差を8割の確率で見つけるには、差が20ポイントを超える必要がある（Blair, Coppock, and Moor 2020）。
+- **最尤法は、少しの回答の誤りに弱い。** 0 や J + 1 と答えた少数の人の情報に頼るので、平均の差より崩れやすい（Ahlquist 2018）。平均の差と食い違わないかを必ず見る。
+
+## 参考文献
+
+- Ahlquist, J. S. (2018). List experiment design, non-strategic respondent error, and item count technique estimators. *Political Analysis*, 26(1), 34–53.
+- Becker, C. (2026). "We need the right kind of people in this neighborhood": Racial motivation in opposition to new housing construction. *Political Science Research and Methods*. Advance online publication. https://doi.org/10.1017/psrm.2026.10131
+- Blair, G., Coppock, A., & Moor, M. (2020). When to worry about sensitivity bias: A social reference theory and evidence from 30 years of list experiments. *American Political Science Review*, 114(4), 1297–1315.
+- Blair, G., & Imai, K. (2012). Statistical analysis of list experiments. *Political Analysis*, 20(1), 47–77.
+- Imai, K. (2011). Multivariate regression analysis for the item count technique. *Journal of the American Statistical Association*, 106(494), 407–416.
+- Kuhn, P. M., & Vivyan, N. (2022). The misreporting trade-off between list experiments and direct questions in practice: Partition validation evidence from two countries. *Political Analysis*, 30(3), 381–402.
+- Lu, X., & Traunmüller, R. (2026). Improving studies of sensitive topics using prior evidence: An informative Bayesian approach for list experiments. *Political Science Research and Methods*. Advance online publication. https://doi.org/10.1017/psrm.2025.10084
+- Riambau, G., & Ostwald, K. (2021). Placebo statements in list experiments: Evidence from a face-to-face survey in Singapore. *Political Science Research and Methods*, 9(1), 172–179.

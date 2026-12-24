@@ -1,0 +1,361 @@
+---
+title: "機械（LLM）が付けたラベルを、推定に使う"
+subtitle: "分類器の予測をそのまま回帰に入れると偏る。無作為に選んだ少数の文書に人手でラベルを付け、偏りを補正する"
+format: live-html
+engine: knitr
+---
+
+{{< include ../_extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| include: false
+source("R/setup.R")
+library(quanteda)
+library(quanteda.textmodels)
+library(estimatr)
+options(knitr.kable.NA = "")
+```
+
+## 何を推定するか
+
+文書から読み取った変数（ラベル）を結果にした回帰の係数を推定する。たとえば「ある議員の発言は、別の議員の発言より政策への反対が多いか」である。目標は、**すべての文書に人手でラベルを付けていたら得られた係数**とする。
+
+実際には、人手で全部を読むのは高くつくので、分類器や大規模言語モデル（LLM）に付けさせる。そのラベルを正解とみなして回帰に入れると、分類の誤りが係数の偏りになる。ここで扱う方法は、一部の文書だけ人手でラベルを付け、その誤りを測って補正する。設計に基づく教師あり学習（design-based supervised learning、DSL）と、予測を使った推論（prediction-powered inference、PPI）が代表である（Egami, Hinck, Stewart, and Wei 2023; Angelopoulos et al. 2023）。
+
+DSL は、各文書の結果を次の「擬似的な結果」に置き換えて回帰する。
+
+- 人手のラベルが無い文書：予測したラベル
+- 人手のラベルがある文書：予測したラベル ＋（人手のラベル − 予測したラベル）÷ 人手のラベルを付ける確率
+
+2行目で足した項が、人手のラベルの無い文書も含めた予測の誤りを、平均で打ち消す。
+
+## 識別の仮定
+
+- **人手のラベルを付ける文書を、確率の分かる方法で選ぶ。** どの文書も、選ばれる確率が0より大きくなければならない。分析者がくじで選べば、この仮定は設計で満たせる。読みやすい文書や、分類器の自信がある文書だけを選ぶと崩れる。
+- **人手のラベルを付ける文書は、分析する文書の中から抜く。** 別の時期や媒体のラベルを流用する場合は、この枠組みの外になる。
+- **人手のラベルを正解とみなす。** ラベルを付ける人の誤りは補正されずに残る。
+
+**分類器が正確であることは仮定しない。** 予測がどれだけ偏っていても、補正した推定値は一致性を保つ。正確さが影響するのは、標準誤差の大きさである（Egami et al. 2023）。
+
+## 最近の論文で変わったこと
+
+- **正解率が高くても、予測をそのまま使わない。** Egami et al. (2023) のシミュレーションでは、正解率が90%でも、予測をそのまま使った95%信頼区間が本当の値を含む割合は40%にとどまった。続編（Egami et al. 2026）は、予測したラベルを説明変数に使う場合にも補正を広げた。
+- **分類器の性能の指標にも、標準誤差を付ける。** Tomas-Valiente (2026) によると、2020年以降の *APSR* と *Political Analysis* の論文が人手でラベルを付けた評価用の標本は、中央値が500件だった。該当する文書が少ない分類では、この大きさだと指標が大きくぶれる。
+- **評価用の標本は、予測で層に分けて抜く。** 同じ論文は、該当すると予測された文書を多めに抜き、抜く確率の逆数で重みを付ける方法を示した。指標の分散が最も小さくなる配分は、式で決まる。
+- **LLM が定義に従っているかを、使う前に確かめる。** Halterman and Keith (2026) では、70億〜120億パラメータの公開モデルは、追加の学習なしではラベル付けの手引き（コードブック）に従う力に限界があった。Barrie, Palaiologou, and Törnberg (2026) は、同じ指示文のくり返しや言い換えでラベルがどれだけ変わるかを測る指標を示した。
+
+## 実データの例：欧州議会の石炭補助金の討論
+
+`quanteda.textmodels` パッケージの `data_corpus_EPcoaldebate` は、採算の取れない炭鉱への国家補助をめぐる2010年の欧州議会の討論である。発言は6言語の公式訳で収められ、クラウドソーシングで集めた人たち（ほとんどの文で5人以上）が、1文ごとに「補助金に賛成・反対・どちらでもない」を付けた（Benoit et al. 2016）。専門家のラベルはこのパッケージに入っていない。そこで、過半数の人が「反対」とした文を反対の文とし、これを正解のラベルとみなす。
+
+知りたいのは、提案に反対票を投じた議員の発言には、賛成票を投じた議員の発言より、補助金に反対する文がどれだけ多いかである。全部の文に人手のラベルがあるので、補正が当たっているかを答え合わせできる。
+
+```{r}
+raw <- data.frame(text = as.character(data_corpus_EPcoaldebate), docvars(data_corpus_EPcoaldebate))
+share_anti <- tapply(raw$crowd_subsidy_label == "Anti-Subsidy", raw$sentence_id, mean)
+
+# 1行を1文（1言語）にして、賛成か反対の票を投じた議員の文だけを残す
+sent <- raw[!duplicated(raw$sentence_id) & raw$vote %in% c("For", "Against"), ]
+sent$y <- as.numeric(share_anti[sent$sentence_id] > 0.5)
+sent$against <- as.integer(sent$vote == "Against")
+
+# 単純ベイズの分類器。特徴量は3〜5文字の並び（6言語が混ざっていても使える）
+chars <- tokens(tolower(sent$text), what = "character", remove_separators = FALSE)
+features <- dfm(tokens_ngrams(chars, n = 3:5, concatenator = ""))
+classify <- function(train, new) {
+  x <- dfm_trim(features[train, ], min_docfreq = 2)
+  nb <- textmodel_nb(x, sent$y[train], prior = "docfreq")
+  as.integer(as.character(predict(nb, dfm_match(features[new, ], featnames(x)))))
+}
+
+# 1,500文を分析の対象にし、残りの文で分類器を学習する
+set.seed(1)
+target <- sort(sample(nrow(sent), 1500))
+train <- setdiff(seq_len(nrow(sent)), target)
+doc <- data.frame(sent[target, c("y", "against")], q = classify(train, target))
+```
+
+```{r}
+#| include: false
+n <- nrow(doc)
+slope <- function(v, z) mean(v[z == 1]) - mean(v[z == 0]) # 説明変数が 0・1 なので、OLS の係数と同じ
+truth <- slope(doc$y, doc$against)
+accuracy <- mean(doc$q == doc$y)
+n_against <- length(unique(sent$name_last[target][doc$against == 1]))
+```
+
+`r nrow(sent)` 文のうち `r length(train)` 文で学習した分類器は、対象の `r format(n, big.mark = ",")` 文を正解率 `r round(100 * accuracy)`% で分類する。ただし、反対の文は全体の `r round(100 * mean(doc$y))`% しかない。すべてを「反対ではない」と答えても正解率は `r round(100 * mean(doc$y == 0))`% になるので、この数字は性能の証拠にならない。
+
+### 補正した推定
+
+対象の文から300文を無作為に選び、その人手のラベルだけが見えるとする。補正に使う予測は、分類器の答え（`q`）をそのまま使う形と、300文で学び直す形の2通りを比べる。学び直すときは、文を5つの組（fold）に分け、自分の組を除いて学習した式で予測する（交差適合）。
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+set.seed(2)
+doc$labeled <- as.integer(seq_len(nrow(doc)) %in% sample(nrow(doc), 300))
+doc$pi <- 300 / nrow(doc)
+doc$fold <- sample(rep(1:5, length.out = nrow(doc)))
+doc$y_human <- ifelse(doc$labeled == 1, doc$y, NA) # 選んだ300文のほかは見えない
+
+# 人手のラベルを、分類器の答えと投票に回帰して学び直す
+refit <- function(d) {
+  g <- numeric(nrow(d))
+  for (k in 1:5) {
+    fit <- lm(y_human ~ q + against, data = d[d$fold != k, ], weights = 1 / pi)
+    g[d$fold == k] <- predict(fit, d[d$fold == k, ])
+  }
+  g
+}
+pseudo <- function(d, g) ifelse(d$labeled == 1, g + (d$y_human - g) / d$pi, g)
+
+doc$y_raw <- pseudo(doc, doc$q)       # 分類器の答えをそのまま使って補正
+doc$y_dsl <- pseudo(doc, refit(doc))  # 学び直した予測で補正（DSL）
+
+ols <- function(f) lm_robust(f, data = doc, se_type = "HC0")
+naive <- ols(q ~ against)
+human <- ols(y_human ~ against)
+raw_fix <- ols(y_raw ~ against)
+dsl <- ols(y_dsl ~ against)
+tidy(dsl)[, c("term", "estimate", "std.error", "conf.low", "conf.high")]
+```
+
+## Python
+
+```{python}
+import numpy as np
+import statsmodels.formula.api as smf
+
+# R で作ったデータ（分類器の答え・300文の選び方・fold も）を reticulate で受け取る
+d = r.doc
+g = np.empty(len(d))
+for k in range(1, 6):
+    fit = smf.ols("y_human ~ q + against", data=d[d["fold"] != k]).fit()  # 欠測の行は自動で除かれる
+    test = (d["fold"] == k).to_numpy()
+    g[test] = fit.predict(d[test])
+d["y_dsl"] = np.where(d["labeled"] == 1, g + (d["y_human"] - g) / d["pi"], g)
+
+naive_py = smf.ols("q ~ against", data=d).fit(cov_type="HC0")
+dsl_py = smf.ols("y_dsl ~ against", data=d).fit(cov_type="HC0")
+print(dsl_py.summary().tables[1])
+```
+
+無作為に選んだ文と組分けを R から渡しているので、係数と標準誤差は R と一致する。
+
+:::
+
+```{r}
+#| include: false
+est <- function(m) unname(coef(m)["against"])
+se <- function(m) unname(m$std.error["against"])
+two <- function(v) sprintf("%.2f", v)
+covers_zero <- function(m) if (abs(est(m) / se(m)) < qnorm(0.975)) "0 を含み、投票による違いは無いという読み方になってしまう" else "0 を含まないものの、目標よりずっと小さい"
+record(
+  "predicted-labels",
+  method = "機械が付けたラベルの補正（DSL・PPI）",
+  page = "methods/predicted-labels.html",
+  data = "quanteda.textmodels::data_corpus_EPcoaldebate（欧州議会の討論、2010年、1,500文）",
+  question = "反対票を投じた議員の発言は、賛成票の議員の発言より、補助金に反対する文がどれだけ多いか（全文に人手のラベルを付けた値との答え合わせつき）",
+  estimand = "全文に人手のラベルを付けたときの係数（割合の差）",
+  estimate = est(dsl),
+  se = se(dsl),
+  estimator = "設計に基づく教師あり学習（DSL）。人手のラベルは300文、標準誤差は HC0",
+  estimate_python = unname(reticulate::py$dsl_py$params[["against"]]),
+  se_python = unname(reticulate::py$dsl_py$bse[["against"]]),
+  naive = est(naive),
+  naive_python = unname(reticulate::py$naive_py$params[["against"]]),
+  all_human = truth,
+  recent = "Tomas-Valiente (2026, Political Analysis)",
+  # 弱い分類器なら、替えても同じ300文では 0.40〜0.41 に収まる（よく当たる分類器なら 0.43 に近づく）。外れたら CI が公開を止める
+  expect = c(0.39, 0.42)
+)
+```
+
+```{r}
+#| echo: false
+# 300文の選び方だけを変えて推定をやり直す。choose() は選ぶ文の番号、prob は選ばれる確率
+redraw <- function(choose, prob) {
+  t(replicate(500, {
+    s <- choose()
+    d <- transform(doc, labeled = 0, pi = prob, fold = sample(fold), y_human = NA_real_)
+    d$labeled[s] <- 1
+    d$y_human[s] <- d$y[s]
+    f1 <- function(w) 2 * sum(w * d$q[s] * d$y[s]) / sum(w * (d$q[s] + d$y[s]))
+    c(
+      human = slope(d$y[s], d$against[s]), raw = slope(pseudo(d, d$q), d$against),
+      dsl = slope(pseudo(d, refit(d)), d$against), f1 = f1(1 / prob[s]), f1_unweighted = f1(1)
+    )
+  }))
+}
+set.seed(3)
+srs <- redraw(function() sample(n, 300), rep(300 / n, n))
+rmse <- function(v) sqrt(mean((v - truth)^2))
+
+data.frame(
+  推定 = c("全文に人手のラベル（目標）", "分類器の答えをそのまま使う", "人手の300文だけ",
+         "分類器の答えで補正", "学び直した予測で補正（DSL）"),
+  推定値 = c(truth, est(naive), est(human), est(raw_fix), est(dsl)),
+  標準誤差 = c(NA, se(naive), se(human), se(raw_fix), se(dsl))
+) |>
+  knitr::kable(digits = 3)
+```
+
+- **そのまま使うと、差がほとんど消える。** 反対票の議員の発言では、反対の文の割合が本当は `r round(100 * truth)` ポイント高い。分類器の答えをそのまま使うと、差は `r round(100 * est(naive))` ポイントになる。95%信頼区間は`r covers_zero(naive)`。
+- **補正すると、目標の値の近くに戻る。** DSL の推定値は `r two(est(dsl))`（標準誤差 `r round(se(dsl), 3)`）である。
+- **この分類器では、補正しても人手だけの推定より正確にはならない。** 300文の選び方を500回変えて、目標からのずれの二乗平均の平方根（RMSE）を測ると、DSL が `r round(rmse(srs[, "dsl"]), 3)`、人手の300文だけが `r round(rmse(srs[, "human"]), 3)` でほぼ同じである。機械のラベルが情報を足すのは、分類器がよく当たるときに限られる。
+- **弱い分類器の答えをそのまま使って補正すると、かえってぶれる。** RMSE は `r round(rmse(srs[, "raw"]), 3)` に増える。元の PPI にもこの弱点があり、PPI++ は予測をどれだけ使うかをデータから決めて避ける（Angelopoulos, Duchi, and Zrnic 2026）。上の DSL では、300文で学び直す段階がこの役目をしている。
+
+```{r}
+#| echo: false
+#| fig-height: 3
+#| fig-cap: "300文の選び方を500回変えたときの推定値。点は平均、線は推定値の95%が入る範囲。破線は、全文に人手のラベルを付けたときの値（目標）。いちばん上は抜き直しの影響を受けないので、線が無い。"
+draws <- data.frame(srs[, c("dsl", "raw", "human")], est(naive))
+names(draws) <- c("学び直して補正（DSL）", "分類器の答えで補正", "人手の300文だけ", "そのまま使う")
+ggplot(stack(draws), aes(values, ind)) +
+  geom_vline(xintercept = truth, linetype = "dashed", linewidth = 0.4) +
+  stat_summary(fun = mean, fun.min = function(v) quantile(v, 0.025), fun.max = function(v) quantile(v, 0.975),
+               linewidth = 0.8, size = 0.6, colour = col_main) +
+  labs(x = "反対の文の割合の差（反対票の議員 − 賛成票の議員）", y = NULL)
+```
+
+### 分類器の性能を測るための抜き方
+
+同じ300文で、分類器の性能も測れる。使うのは F1、つまり適合率（「反対」と予測した文のうち、本当に反対の割合）と再現率（本当に反対の文のうち、「反対」と予測できた割合）の調和平均である。Tomas-Valiente (2026) に従って Wilson の信頼区間を付け、評価用の標本を層に分けて抜く方法も試す。
+
+```{r}
+# F1 の区間。J =「予測か人手のどちらかが反対」の文のうち両方が反対の割合とすると、F1 = 2J / (1 + J)
+gold <- doc[doc$labeled == 1, ]
+wilson <- prop.test(sum(gold$q * gold$y_human), sum(gold$q == 1 | gold$y_human == 1), correct = FALSE)
+f1 <- 2 * c(wilson$estimate, wilson$conf.int) / (1 + c(wilson$estimate, wilson$conf.int))
+
+# 層別の配分に使う性能の当たりは、学習に使った文の交差検証でつける
+cv <- sample(rep(1:5, length.out = length(train)))
+q_cv <- unsplit(lapply(1:5, function(k) classify(train[cv != k], train[cv == k])), cv)
+p1 <- mean(sent$y[train][q_cv == 1]) # 「反対」と予測した文のうち、本当に反対の割合
+p0 <- mean(sent$y[train][q_cv == 0]) # 「反対ではない」と予測した文のうち、本当は反対の割合
+odds <- sum(doc$q == 1) / sum(doc$q == 0)
+ratio <- sqrt((1 - p1) / p1 / (p0 * (1 - p0) / (odds + p0)^2)) # 論文の式(6)の分散を最小にする比
+n1 <- round(300 * ratio / (1 + ratio))
+c(F1 = f1[[1]], 下限 = f1[[2]], 上限 = f1[[3]], 予測が反対の文から抜く数 = n1)
+```
+
+```{r}
+#| echo: false
+f1_true <- 2 * sum(doc$q * doc$y) / (sum(doc$q) + sum(doc$y))
+set.seed(4)
+by_q <- split(seq_len(n), doc$q) # 層:「反対ではない」と予測した文と、「反対」と予測した文
+strat <- redraw(
+  function() c(sample(by_q$`1`, n1), sample(by_q$`0`, 300 - n1)),
+  ifelse(doc$q == 1, n1 / length(by_q$`1`), (300 - n1) / length(by_q$`0`))
+)
+data.frame(
+  抜き方 = c("単純な無作為抽出", "予測で層に分けて抜く"),
+  `「反対」と予測した文の数` = c(round(300 * mean(doc$q)), n1),
+  `F1 の平均` = c(mean(srs[, "f1"]), mean(strat[, "f1"])),
+  `F1 の標準偏差` = c(sd(srs[, "f1"]), sd(strat[, "f1"])),
+  `DSL の係数の RMSE` = c(rmse(srs[, "dsl"]), rmse(strat[, "dsl"])),
+  check.names = FALSE
+) |>
+  knitr::kable(digits = 3)
+```
+
+300文から求めた F1 は `r two(f1[1])` で、95%信頼区間は [`r two(f1[2])`, `r two(f1[3])`] と広い。全文での本当の F1 は `r two(f1_true)` である。
+
+表は、2つの抜き方をそれぞれ500回くり返した結果である。300文の配分を「反対」と予測した文に寄せると、F1 の標準偏差は `r two(sd(strat[, "f1"]) / sd(srs[, "f1"]))` 倍に縮む。このとき、抜く確率の逆数で重みを付けないと、F1 の平均は `r two(mean(strat[, "f1_unweighted"]))` となり、性能を実際より高く見積もる。
+
+一方、この抜き方で得た300文を回帰の補正に使うと、確率で重みを付けても、係数の RMSE は `r round(rmse(strat[, "dsl"]) / rmse(srs[, "dsl"]), 1)` 倍になった。F1 に都合のよい配分が、回帰の係数にも都合がよいとは限らない。これはこのデータでの計算で、論文の主張ではない。
+
+## ブラウザで試す：分類器の正解率と、誤りの偏り
+
+作ったデータの2,000文書で、説明変数が1の文書は、0の文書より該当する割合がおよそ10ポイント高い。分類器の正解率と、「説明変数が1の文書だけ、該当すると答えやすい」度合いを動かせる。200文書に人手のラベルを付ける作業を200回くり返し、推定値の平均とぶれを出す。
+
+誤りの偏りが0でも、分類器が間違えれば、そのまま使った推定は目標より小さく出る。誤りの偏りを大きくすると、逆に大きく出る。途中で目標と重なるのは、2つの偏りが打ち消し合っただけである。DSL はどの設定でも目標のまわりに散らばる。正解率を0.99、誤りの偏りを0にすると、DSL のぶれ（標準偏差）は人手だけの推定の4分の1ほどになる。
+
+```{ojs}
+//| echo: false
+viewof accuracy = Inputs.range([0.5, 0.99], {value: 0.85, step: 0.01, label: "分類器の正解率（偏りを加える前）"})
+viewof skew = Inputs.range([0, 0.4], {value: 0.2, step: 0.02, label: "誤りの偏り"})
+```
+
+```{webr}
+#| autorun: true
+#| fig-width: 7
+#| fig-height: 3
+#| input:
+#|   - accuracy
+#|   - skew
+set.seed(5)
+N <- 2000
+x <- rbinom(N, 1, 0.5)
+y <- rbinom(N, 1, 0.3 + 0.1 * x)           # 人手のラベル
+q <- ifelse(runif(N) < accuracy, y, 1 - y) # 分類器の答え
+q[x == 1 & runif(N) < skew] <- 1           # x = 1 の文書だけ、該当すると答えやすい
+slope <- function(v, x) mean(v[x == 1]) - mean(v[x == 0])
+
+one_draw <- function() {
+  s <- sample(N, 200) # 人手のラベルを付ける文書
+  g <- predict(lm(y ~ q + x, subset = s), data.frame(q, x)) # 学び直した予測（fold 分けは省いた）
+  fixed <- g
+  fixed[s] <- g[s] + (y[s] - g[s]) / (200 / N)
+  c(slope(y[s], x[s]), slope(fixed, x))
+}
+est <- cbind(slope(q, x), t(replicate(200, one_draw())))
+colnames(est) <- c("そのまま使う", "人手の200件だけ", "DSL")
+print(round(rbind(目標 = slope(y, x), 平均 = colMeans(est), 標準偏差 = apply(est, 2, sd)), 3))
+
+par(mar = c(4, 1, 1, 1))
+r <- apply(est, 2, quantile, c(0.025, 0.975))
+plot(colMeans(est), 3:1, xlim = c(-0.1, 0.45), ylim = c(0.7, 3.6), pch = 19, col = "#2a78d6",
+     yaxt = "n", xlab = "説明変数の係数", ylab = "")
+segments(r[1, ], 3:1, r[2, ], 3:1, col = "#2a78d6", lwd = 2)
+abline(v = slope(y, x), lty = 2, col = "#eb6834")
+text(r[2, ], 3:1, colnames(est), pos = 4)
+text(slope(y, x), 3.5, "目標", pos = 4)
+```
+
+同じ補正を Python（ブラウザの中の Pyodide）で1回だけ試せる。`accuracy` と `skew` を書き換えて「Run Code」を押す。
+
+```{pyodide}
+import numpy as np
+import pandas as pd
+import statsmodels.formula.api as smf
+
+accuracy, skew = 0.85, 0.2  # 分類器の正解率と、x = 1 の文書だけ該当と答えやすい度合い
+N, n = 2000, 200
+rng = np.random.default_rng(5)
+d = pd.DataFrame({"x": rng.binomial(1, 0.5, N)})
+d["y"] = rng.binomial(1, 0.3 + 0.1 * d["x"])
+d["q"] = np.where(rng.random(N) < accuracy, d["y"], 1 - d["y"])
+d.loc[(d["x"] == 1) & (rng.random(N) < skew), "q"] = 1
+
+d["labeled"] = 0
+d.loc[rng.choice(N, n, replace=False), "labeled"] = 1
+g = smf.ols("y ~ q + x", data=d[d["labeled"] == 1]).fit().predict(d)
+d["fixed"] = g + d["labeled"] / (n / N) * (d["y"] - g)
+
+for name, f, data in [("全部に人手のラベル", "y ~ x", d), ("そのまま使う", "q ~ x", d),
+                      ("人手の200件だけ", "y ~ x", d[d["labeled"] == 1]), ("DSL", "fixed ~ x", d)]:
+    m = smf.ols(f, data=data).fit(cov_type="HC0")
+    print(f"{name}: {m.params['x']:.3f}（標準誤差 {m.bse['x']:.3f}）")
+```
+
+## 落とし穴
+
+- **層に分けて抜いたら、必ず重みを付ける。** 該当すると予測された文書を多く抜いたまま F1 を計算すると、性能を高く見積もる（Tomas-Valiente 2026）。評価用の文書を、分類器の学習に使ってもいけない。
+- **予測を説明変数に使う場合は、式が変わる。** ここで示した擬似的な結果は、予測したラベルを結果に使うときのものである。説明変数に使うときは、結果の値ではなく、推定の条件式（モーメント）のほうを補正する（Egami et al. 2026、R の `dsl`）。
+- **ラベルが安定していても、正しいとは限らない。** 指示文を言い換えても LLM の答えが変わらないことは、正確さと再現性に必要な条件だが、それだけでは足りない（Barrie et al. 2026）。正しさは人手のラベルで確かめる。
+- **標準誤差が何のばらつきを表すかを決めておく。** この例の目標は「この討論の1,500文」の値である。一方、表の標準誤差は、1,500文も大きな母集団から独立に抜いたとみなした値なので、300文の選び方だけによるずれ（RMSE）より大きい。しかも、反対票を投じた議員は `r n_against` 人しかおらず、同じ発言が6言語で重なっているので、文どうしは独立ではない。ほかの討論や議員に当てはまるとは言えない。
+
+## 参考文献
+
+- Angelopoulos, A. N., Bates, S., Fannjiang, C., Jordan, M. I., & Zrnic, T. (2023). Prediction-powered inference. *Science*, 382(6671), 669–674.
+- Angelopoulos, A. N., Duchi, J. C., & Zrnic, T. (2026). PPI++: Efficient prediction-powered inference. *Annals of Applied Statistics*, 20(3), 2235–2252.
+- Barrie, C., Palaiologou, E., & Törnberg, P. (2026). Prompt stability scoring for text annotation with large language models. *Political Science Research and Methods*. Advance online publication. https://doi.org/10.1017/psrm.2026.10159
+- Benoit, K., Conway, D., Lauderdale, B. E., Laver, M., & Mikhaylov, S. (2016). Crowd-sourced text analysis: Reproducible and agile production of political data. *American Political Science Review*, 110(2), 278–295.
+- Egami, N., Hinck, M., Stewart, B. M., & Wei, H. (2023). Using imperfect surrogates for downstream inference: Design-based supervised learning for social science applications of large language models. *Advances in Neural Information Processing Systems*, 36, 68589–68601.
+- Egami, N., Hinck, M., Stewart, B. M., & Wei, H. (2026). Using large language model annotations for the social sciences: A general framework of using predicted variables in downstream analyses. Manuscript, conditionally accepted at *American Journal of Political Science*. https://naokiegami.com/paper/dsl_ss.pdf
+- Halterman, A., & Keith, K. A. (2026). Codebook LLMs: Evaluating LLMs as measurement tools for political science concepts. *Political Analysis*, 34(2), 188–204.
+- Tomas-Valiente, F. (2026). Uncertain performance: How to quantify uncertainty and draw test sets when evaluating classifiers. *Political Analysis*. Advance online publication. https://doi.org/10.1017/pan.2026.10065

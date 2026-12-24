@@ -27,6 +27,29 @@ a {
   font-weight: 700;
 }
 
+/* 手法のメニュー。20件あるので、広い画面では2列にし、低い画面では中でスクロールさせる */
+.navbar .dropdown-menu {
+  max-height: calc(100vh - 5rem);
+  overflow-y: auto;
+}
+
+.navbar .dropdown-header {
+  color: var(--color-text-body);
+  font-weight: 700;
+}
+
+@media (min-width: 992px) {
+  .navbar .dropdown-menu.show {
+    column-count: 2;
+    column-gap: 0;
+  }
+
+  /* 3つ目の組の見出しから右の列にする（_quarto.yml のメニューの16番目） */
+  .navbar .dropdown-menu li:nth-child(16) {
+    break-before: column;
+  }
+}
+
 h1, h2, h3, .navbar-brand {
   font-weight: 700;
 }
@@ -107,6 +130,11 @@ a.method-card p {
   gap: 0.5rem;
   margin: 0;
   font-size: 0.9375rem;
+}
+
+a.method-card p > span {
+  min-width: 0;
+  overflow-wrap: anywhere; /* 長いデータ名（パッケージ::データ）をカードの中で折り返す */
 }
 
 a.method-card .estimate {

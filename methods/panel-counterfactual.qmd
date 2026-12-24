@@ -1,0 +1,314 @@
+---
+title: "反事実を予測するパネルの推定"
+subtitle: "処置されていない観測だけでモデルを作り、処置された単位の「処置がなかった場合」を埋める（固定効果・交互固定効果・行列補完）"
+format: live-html
+engine: knitr
+---
+
+{{< include ../_extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| include: false
+source("R/setup.R")
+library(fixest)
+library(fect)
+```
+
+## 何を推定するか
+
+処置を受けた観測（単位と時点の組）の平均処置効果（ATT）を推定する。手順は3つに分かれる。まず、処置されていない観測だけを使って、処置がないときの結果のモデルを当てはめる。次に、そのモデルで、処置された観測の「処置がなかった場合の結果」（反事実）を予測する。最後に、実際の結果と予測の差を平均する。
+
+処置されていない観測のモデルには、次の3つがよく使われる（Liu, Wang, and Xu 2024）。
+
+- **固定効果（FEct）**：単位の固定効果と時点の固定効果の和。並行トレンドを仮定する差の差法と同じ形である。[段階的に始まる処置の DID](did-staggered.qmd) の「代入法」と同じ推定になる。
+- **交互固定効果（IFEct）**：固定効果に、「共通の要因（因子）× 単位ごとの反応の強さ」を加える。要因の数 r は決めておくか、交差検証で選ぶ。
+- **行列補完（MC）**：要因の数を決める代わりに、すべての要因を同じだけ縮め、小さな要因は0にする（Athey et al. 2021）。縮める強さは交差検証で選ぶ。
+
+## 識別の仮定
+
+- **モデルの形が正しい**：処置がなければ、結果は上のモデルと、処置に関係しない誤差の和で動く。FEct なら、これは並行トレンドを含む。IFEct と MC は、少数の共通の要因への反応が単位ごとに違うことまで許す。
+- **処置が過去の結果に左右されない**：結果が悪かった単位ほど次の年に処置を受ける、といった関係がない（強い外生性、strict exogeneity）。
+- **予期効果と持ち越しがない**：処置が始まる前に結果が動かず、処置が終わった後に効果が残らない。処置が一度始まると戻らないデータでは、持ち越しは処置の効果に含めて読める。
+
+## 最近の論文で変わったこと
+
+- **処置効果の違いに頑健な推定量に替えても、符号はほぼ保たれるが、結論は弱くなる。** Chiu, Lan, Liu, and Xu (2026) は、政治学の主要3誌に2017〜2023年に載った、二元固定効果（TWFE）を使う49本を再分析した。FEct の推定値の符号は、49本すべてで元の TWFE と同じだった。ただし、5%水準で有意でない論文は1本から12本に増えた。
+- **より大きな問題は、並行トレンドの崩れと検出力の不足である。** 処置の直前に残る差を補正し、そこから先の崩れの変化を、処置前に見えた最大の変化の半分まで許して検定し直した。効果が0という仮説を棄却できたのは、42本のうち8本だけだった（同じ論文）。著者たちは、事前の検定の結果にかかわらず、この感度分析を行うよう勧めている。
+- **診断を予測の誤差で行う。** Liu, Wang, and Xu (2024) は、処置の直前の数期を隠して予測し、差が0に近いかを見るプラセボ検定を提案した。「差が0」を棄却できないことだけに頼らず、「差が十分に小さい」ことを示す同等性の検定も並べる。
+- **イベントスタディの図は、TWFE の図と同じようには読めない。** 反事実を予測する推定では、処置前の点と処置後の点の作り方が違う。効果がなく、並行トレンドがずっと同じように崩れているだけでも、処置の時点に段差が現れることがある（Roth 2026）。
+
+## 実データの例1：直接民主制と帰化（FEct で足りる例）
+
+`fect` パッケージの `hh2019` は、スイスの自治体を1991〜2009年について追ったデータで、Hainmueller and Hangartner (2019) の分析に基づく。結果 `nat_rate_ord` は通常の帰化率で、その年の帰化の件数を、年初に住んでいた資格のある外国人の数で割った値（%）である。処置 `indirect` は、帰化の可否を住民投票ではなく議会（選ばれた代表）が決める制度である。連邦裁判所の2003年の判決などで、多くの自治体が制度を切り替えた。元の論文の主な標本は1,360の自治体だが、このデータには1,209の自治体だけが入っている。
+
+```{r}
+data(hh2019, package = "fect"); hh <- as.data.frame(hh2019)
+start <- tapply(ifelse(hh$indirect == 1, hh$year, Inf), hh$bfs, min) # 切り替わった年
+c(自治体 = length(start), 最初から処置 = sum(start == 1991), 最後まで未処置 = sum(is.infinite(start)))
+```
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+twfe <- feols(nat_rate_ord ~ indirect | bfs + year, data = hh, cluster = ~bfs)
+# 最初から処置されている自治体を除いた、FEct と同じ標本での TWFE
+twfe_same <- feols(nat_rate_ord ~ indirect | bfs + year, data = subset(hh, start[as.character(bfs)] > 1991), cluster = ~bfs)
+
+hh_fit <- function(...) {
+  fect(nat_rate_ord ~ indirect, data = hh, index = c("bfs", "year"), method = "fe",
+       force = "two-way", CV = FALSE, parallel = FALSE, ...)
+}
+# 最初から処置されている自治体は、処置がない観測が無いので除かれる。
+# 標準誤差は、自治体を単位にしたブートストラップ（1,000回）で求める
+fe <- hh_fit(min.T0 = 1, se = TRUE, nboots = 1000, seed = 1)
+fe$est.avg
+```
+
+## Python
+
+```{python}
+import numpy as np
+
+def impute(Y, D, r=0, lam=None, tol=1e-10):
+    """処置されていない観測だけに合わせた予測（行が単位、列が時点）。r は因子の数、lam は行列補完の縮める強さ。"""
+    fit = np.full(Y.shape, Y[D == 0].mean())
+    while True:
+        F = np.where(D == 1, fit, Y)  # 処置された観測は、いまの予測で埋める
+        additive = F.mean(1, keepdims=True) + F.mean(0) - F.mean()  # 単位と時点の固定効果
+        U, s, Vt = np.linalg.svd(F - additive, full_matrices=False)
+        s = np.where(np.arange(len(s)) < r, s, 0) if lam is None else np.maximum(s - lam, 0)
+        new = additive + (U * s) @ Vt
+        done, fit = np.linalg.norm(new - fit) < tol * np.linalg.norm(fit), new
+        if done:
+            return fit
+
+def to_matrix(df, unit, y, d):
+    Y, D = (df.pivot(index=unit, columns="year", values=v).to_numpy(float) for v in (y, d))
+    keep = (D == 0).any(axis=1)  # ずっと処置されている単位は、固定効果を推定できない
+    return Y[keep], D[keep]
+
+Y, D = to_matrix(r.hh, "bfs", "nat_rate_ord", "indirect")
+fect_py = (Y - impute(Y, D))[D == 1].mean()
+print(f"FEct の ATT: {fect_py:.4f}")
+```
+
+この関数は、処置された観測を予測で埋めて固定効果と因子を推定し直すことを、予測が動かなくなるまで繰り返す。因子が無ければ、処置されていない観測だけで二元固定効果の回帰を推定して予測するのと同じ値になる。次の例では、同じ関数を IFEct と MC にも使う。
+
+:::
+
+```{r}
+#| include: false
+twfe_est <- unname(coef(twfe)["indirect"])
+fe_att <- fe$att.avg; fe_se <- fe$est.avg[, "S.E."]
+placebo_hh <- hh_fit(min.T0 = 1, se = TRUE, nboots = 200, seed = 1, placeboTest = TRUE, placebo.period = c(-2, 0))
+fe_long <- hh_fit(min.T0 = 5)
+rejects <- function(p) if (p < 0.05) "棄却される" else "棄却されない"
+p_text <- function(p) if (p < 0.001) "p < 0.001" else sprintf("p = %.3f", p)
+```
+
+TWFE の係数は `r round(twfe_est, 2)`、FEct の ATT は `r round(fe_att, 2)`（標準誤差 `r round(fe_se, 2)`）である。FEct は、最初から処置されている自治体を使わない。同じ標本に限ると、TWFE は `r round(coef(twfe_same)[["indirect"]], 2)` になる。議会が決めるようになると、帰化率は年に約 `r round(fe_att, 1)` ポイント上がったと読める。FEct の値は、同じデータを再分析した Chiu, Lan, Liu, and Xu (2026) の 1.51（標準誤差 0.21）と一致する。
+
+### 処置前の当てはまりとプラセボ
+
+```{r}
+#| fig-cap: "制度の切り替えからの年数ごとの、実際の帰化率と予測の差の平均（FEct）。縦線は95%信頼区間。0 が、新しい制度で始まった最初の年である。処置前の点は、モデルを作るのに使った観測の残差なので、0 に近く出やすい。"
+es <- data.frame(e = fe$time - 1, fe$est.att) # fect は最初の処置の年を1と数えるので、0に直す
+ggplot(subset(es, e >= -12 & e <= 8), aes(e, ATT)) +
+  geom_hline(yintercept = 0, linewidth = 0.3) + geom_vline(xintercept = -0.5, linetype = "dashed", linewidth = 0.3) +
+  geom_errorbar(aes(ymin = CI.lower, ymax = CI.upper), width = 0, linewidth = 0.6, colour = col_main) +
+  geom_point(size = 2.5, colour = col_main) +
+  labs(x = "切り替えからの年数", y = "帰化率の差（ポイント）")
+```
+
+処置前の点は、0 のまわりに散らばっている。「処置前の差がすべて0」という仮説は、F 検定では5%水準で`r rejects(fe$test.out$f.p)`（`r p_text(fe$test.out$f.p)`）。この p 値は、ブートストラップで求めた共分散に頼るので安定しない。200回に減らすと、乱数の種によっては5%を下回った。ほぼ同じデータ（1,211の自治体）を使った Liu, Wang, and Xu (2024) では0.022だった。
+
+プラセボ検定では、切り替え前の3年を隠し、残りの未処置の観測から予測する。差の平均は `r round(placebo_hh$est.placebo[, "ATT.placebo"], 2)` で、「差が0」という仮説は`r rejects(placebo_hh$test.out$placebo.p)`（`r p_text(placebo_hh$test.out$placebo.p)`）。「差が、残差の標準偏差の0.36倍より大きい」という仮説は`r rejects(placebo_hh$test.out$placebo.equiv.p)`（`r p_text(placebo_hh$test.out$placebo.equiv.p)`）。後の検定が棄却されれば、差は小さいと積極的に言える。Liu, Wang, and Xu (2024) は IFEct と MC も試し、交差検証がどちらも「因子なし」を選んで FEct と同じ値になったと報告している。
+
+## 実データの例2：当日登録と投票率（FEct では足りない例）
+
+`turnout` は、米国47州の大統領選挙の投票率（%）を1920〜2012年について追ったデータで、Xu (2017) が使った。処置 `policy_edr` は、投票日当日の有権者登録を認める制度である。9つの州が、1976・1996・2008・2012年の選挙から始めた。Xu (2017) は、この例では並行トレンドが成り立ちそうにないと述べ、因子を2つ入れたモデルを使った。
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+#| results: hide
+data(turnout, package = "fect")
+edr_fit <- function(...) {
+  fect(turnout ~ policy_edr, data = turnout, index = c("abb", "year"),
+       force = "two-way", parallel = FALSE, ...)
+}
+# 行列補完の縮める強さは、交差検証で選ぶ
+lam <- edr_fit(method = "mc", CV = TRUE, cv.rule = "1se", seed = 1)$lambda.cv
+specs <- list(FEct = list(method = "fe", CV = FALSE), IFEct = list(method = "ife", r = 2, CV = FALSE),
+              MC = list(method = "mc", lambda = lam, CV = FALSE))
+# 点推定は、収束の基準を厳しくして求める
+edr_att <- sapply(specs, function(s) do.call(edr_fit, c(s, tol = 1e-10))$att.avg)
+
+# 処置された州が9つしかないので、標準誤差は州を1つずつ抜くジャックナイフで求める
+jack <- list(se = TRUE, vartype = "jackknife")
+edr_se <- lapply(specs, function(s) do.call(edr_fit, c(s, jack)))
+hide <- list(placeboTest = TRUE, placebo.period = c(-2, 0)) # 直前の3回の選挙を隠す
+edr_placebo <- lapply(specs, function(s) do.call(edr_fit, c(s, jack, hide)))
+```
+
+## Python
+
+```{python}
+# 例1と同じ関数で、因子の数 r か縮める強さ lam だけを変える
+Y, D = to_matrix(r.turnout, "abb", "turnout", "policy_edr")
+settings = {"FEct": {}, "IFEct": {"r": 2}, "MC": {"lam": r.lam * Y.size}}  # fect の lambda は観測数で割ってある
+edr_py = {k: float((Y - impute(Y, D, **kw))[D == 1].mean()) for k, kw in settings.items()}
+print({k: round(v, 4) for k, v in edr_py.items()})
+```
+
+3つとも R の `fect` と一致する。
+
+:::
+
+```{r}
+#| echo: false
+edr_tab <- data.frame(
+  推定量 = c("FEct（固定効果）", "IFEct（因子2つ）", "MC（行列補完）"), ATT = edr_att,
+  標準誤差 = sapply(edr_se, function(f) f$est.avg[, "S.E."]),
+  プラセボの差 = sapply(edr_placebo, function(f) f$est.placebo[, "ATT.placebo"]),
+  `p（仮説：差が0）` = sapply(edr_placebo, function(f) f$test.out$placebo.p),
+  `p（仮説：差が大きい）` = sapply(edr_placebo, function(f) f$test.out$placebo.equiv.p),
+  check.names = FALSE
+)
+knitr::kable(edr_tab, digits = 2, row.names = FALSE, caption = "当日登録が投票率（ポイント）に与えた効果と、処置前の3回の選挙を隠したプラセボ検定")
+```
+
+```{r}
+#| fig-cap: "当日登録の開始からの選挙の回数ごとの、実際の投票率と予測の差の平均。帯は95%信頼区間（ジャックナイフ）。0 が、当日登録のある最初の選挙である。5回目以降は、1976年に始めた3州だけの平均になる。"
+#| fig-height: 3.2
+paths <- do.call(rbind, lapply(names(specs), function(k) {
+  data.frame(model = k, e = edr_se[[k]]$time - 1, edr_se[[k]]$est.att)
+}))
+paths$model <- factor(paths$model, levels = names(specs), labels = edr_tab$推定量)
+ggplot(subset(paths, e >= -14 & e <= 9), aes(e, ATT)) +
+  geom_hline(yintercept = 0, linewidth = 0.3) + geom_vline(xintercept = -0.5, linetype = "dashed", linewidth = 0.3) +
+  geom_ribbon(aes(ymin = CI.lower, ymax = CI.upper), fill = col_main, alpha = 0.18) + geom_line(linewidth = 0.7, colour = col_main) +
+  facet_wrap(~model) + scale_x_continuous(breaks = c(-10, -5, 0, 5)) +
+  labs(x = "開始からの選挙の回数", y = "投票率の差（ポイント）")
+```
+
+```{r}
+#| include: false
+gsc <- edr_fit(method = "ife", r = 2, CV = FALSE, time.component.from = "nevertreated")$att.avg
+by_r <- sapply(1:4, function(k) edr_fit(method = "ife", r = k, CV = FALSE, tol = 1e-10)$att.avg)
+fp <- edr_placebo$FEct$test.out
+record(
+  "panel-counterfactual",
+  method = "反事実を予測するパネルの推定",
+  page = "methods/panel-counterfactual.html",
+  recent = "Chiu, Lan, Liu, and Xu (2026, APSR)",
+  data = "fect::hh2019（スイスの1,209の自治体、1991〜2009年）",
+  question = "帰化の可否を住民投票でなく議会が決めると、帰化率（%）は上がるか",
+  estimand = "ATT",
+  estimate = fe_att, se = fe_se,
+  estimator = "FEct（fect）",
+  twfe = twfe_est, fect = fe_att, fect_python = reticulate::py$fect_py,
+  edr_fect = edr_att[["FEct"]], edr_fect_python = reticulate::py$edr_py$FEct,
+  edr_ifect = edr_att[["IFEct"]], edr_ifect_python = reticulate::py$edr_py$IFEct,
+  edr_mc = edr_att[["MC"]], edr_mc_python = reticulate::py$edr_py$MC,
+  # Chiu, Lan, Liu, and Xu (2026) の再分析の値（1.51）に近い範囲。外れたら CI が公開を止める
+  expect = c(1.49, 1.53)
+)
+```
+
+FEct では、処置前の差が0から離れ、開始が近づくほど下がる。因子を2つ入れると、処置前の差はほぼ0になり、ATT は `r round(edr_att[["FEct"]], 1)` から `r round(edr_att[["IFEct"]], 1)` ポイントに変わる。Xu (2017) と同じく、一度も処置されなかった州だけから因子を推定すると `r round(gsc, 2)` で、論文の値（5.13、標準誤差 2.27）と一致する。
+
+FEct のプラセボ検定は、「差が0」という仮説の p 値が `r round(fp$placebo.p, 2)` で`r rejects(fp$placebo.p)`。「差が大きい」という仮説の p 値は `r round(fp$placebo.equiv.p, 2)` で`r rejects(fp$placebo.equiv.p)`。処置された州が9つと少ないので、棄却できないことは、並行トレンドの証拠にはならない。
+
+## ブラウザで試す：共通の要因への反応が違うと
+
+スライダーを動かすと、ブラウザの中の R（webR）が60の単位と30期のデータを作り直し、FEct と IFEct（因子は1つ）で推定する。半分の単位が21期目から処置を受ける。すべての単位は1つの共通の要因で動く。「反応の差」を0から離すと、処置群だけが要因に違う強さで反応し、並行トレンドが崩れる。オレンジの線が FEct、青い線が IFEct の、実際と予測の差（処置群の平均）である。FEct では、処置前の差が0から離れ、処置後の差も本当の効果からずれる。
+
+```{ojs}
+//| echo: false
+viewof effect = Inputs.range([-1, 2], {value: 1, step: 0.1, label: "本当の効果"})
+viewof gap = Inputs.range([-2, 2], {value: 1, step: 0.1, label: "処置群と比較群の、反応の差"})
+```
+
+```{webr}
+#| autorun: true
+#| fig-width: 7
+#| fig-height: 4
+#| input:
+#|   - effect
+#|   - gap
+set.seed(1)
+n <- 60; n_time <- 30; t0 <- 20; tt <- 1:n_time
+treated <- 1:n <= n / 2
+D <- outer(treated, tt > t0, "&")                   # 処置された観測（行が単位、列が時点）
+f <- 1.5 * sin(tt / 2) + tt / 15                    # 共通の要因
+lambda <- rnorm(n, mean = 1 + gap * treated)        # 要因への反応の強さ
+Y <- rnorm(n) + outer(lambda, f) + effect * D + rnorm(n * n_time, sd = 0.5)
+
+# 処置された観測を予測で埋め、固定効果と r 個の因子を推定し直すことを繰り返す
+impute <- function(fit, r) {
+  for (k in 1:1000) {
+    Z <- ifelse(D, fit, Y)
+    add <- outer(rowMeans(Z), colMeans(Z), "+") - mean(Z)
+    s <- svd(Z - add)
+    new <- add + s$u %*% (s$d * (seq_along(s$d) <= r) * t(s$v))
+    if (sum((new - fit)^2) < 1e-10 * sum(fit^2)) break
+    fit <- new
+  }
+  new
+}
+fe <- impute(matrix(mean(Y[!D]), n, n_time), r = 0)
+ife <- impute(fe, r = 1)
+cat("本当の効果:", effect, " FEct:", round(mean((Y - fe)[D]), 2),
+    " IFEct:", round(mean((Y - ife)[D]), 2), "\n")
+
+a <- colMeans((Y - fe)[treated, ]); b <- colMeans((Y - ife)[treated, ])
+plot(tt, a, type = "l", lwd = 2, col = "#eb6834", xlim = c(1, 33), ylim = range(a, b),
+     xlab = "期間", ylab = "実際と予測の差")
+lines(tt, b, lwd = 2, col = "#2a78d6")
+abline(h = c(0, effect), lty = 3); abline(v = t0 + 0.5, lty = 2)
+text(30, a[30], "FEct", pos = 4); text(30, b[30], "IFEct", pos = 4)
+```
+
+次の Python の例（ブラウザの中の Pyodide）では、並行トレンドは成り立つが、効果が年とともに大きくなり、始まる時期も単位ごとに違う。TWFE は、先に処置された単位を後の単位の比較に使うので、本当の ATT から離れる。FEct は処置されていない観測だけでモデルを作るので、この問題が起きない。
+
+```{pyodide}
+import numpy as np
+import pandas as pd
+import statsmodels.formula.api as smf
+
+growth = 0.5  # 処置を受けてから1年ごとに、効果がこれだけ大きくなる
+rng = np.random.default_rng(1)
+d = pd.DataFrame([(i, t) for i in range(60) for t in range(1, 13)], columns=["id", "t"])
+start = np.where(d["id"] < 20, 4, np.where(d["id"] < 40, 9, 99))  # 4年目、9年目、処置なし
+d["D"] = (d["t"] >= start).astype(int)
+effect = growth * (d["t"] - start + 1) * d["D"]
+d["y"] = d["id"] / 30 + 0.2 * d["t"] + effect + rng.normal(0, 0.3, len(d))
+
+twfe = smf.ols("y ~ D + C(id) + C(t)", data=d).fit().params["D"]
+model = smf.ols("y ~ C(id) + C(t)", data=d[d["D"] == 0]).fit()  # 処置されていない観測だけ
+fect = (d["y"] - model.predict(d))[d["D"] == 1].mean()
+print(f"本当の ATT: {effect[d['D'] == 1].mean():.2f}  TWFE: {twfe:.2f}  FEct: {fect:.2f}")
+```
+
+## 落とし穴
+
+- **因子の数で結論が変わる。** 例2で因子を1・2・3・4個にすると、ATT は `r paste(sprintf("%.1f", by_r), collapse = "・")` ポイントと動く。因子を使う方法は、モデルの選び方と形の誤りの影響を受けやすい（Liu, Wang, and Xu 2024）。1つの数だけを報告せず、数を変えた結果とプラセボ検定を並べる。
+- **処置前の期間が短い単位は、反事実を予測しにくい。** 処置前の期間が短いと、因子への反応の強さを正確に推定できず、推定値が偏りうる（Xu 2017）。固定効果だけでも影響はある。例1で、処置前の年が5年に満たない `r fe$N - fe_long$N` の自治体を除くと、ATT は `r round(fe_att, 2)` から `r sprintf("%.2f", fe_long$att.avg)` に変わる。
+- **処置前の点が0に近いのは、当てはめに使ったからかもしれない。** `fect` の図の処置前の点は標本内の残差で、並行トレンドの崩れを小さく見せる（Roth 2026）。崩れの判断は、観測を隠して予測するプラセボ検定で行う。
+- **検定を通っても、並行トレンドの証明にはならない。** 検出力が足りないだけのことがある。崩れの大きさを仮定して結論が保てるかを見る感度分析を合わせて行う（Rambachan and Roth 2023; Chiu, Lan, Liu, and Xu 2026）。
+- **処置が戻るデータでは、持ち越しを確かめる。** 処置が終わった後の観測にも効果が残っていると、それを使って作った反事実が歪む。終わった直後の数期を隠して予測する検定で確かめ、残っていればその期間をモデルから外す（Liu, Wang, and Xu 2024）。
+
+## 参考文献
+
+- Athey, S., Bayati, M., Doudchenko, N., Imbens, G., & Khosravi, K. (2021). Matrix completion methods for causal panel data models. *Journal of the American Statistical Association*, 116(536), 1716–1730.
+- Chiu, A., Lan, X., Liu, Z., & Xu, Y. (2026). Causal panel analysis under parallel trends: Lessons from a large reanalysis study. *American Political Science Review*, 120(1), 245–266.
+- Hainmueller, J., & Hangartner, D. (2019). Does direct democracy hurt immigrant minorities? Evidence from naturalization decisions in Switzerland. *American Journal of Political Science*, 63(3), 530–547.
+- Liu, L., Wang, Y., & Xu, Y. (2024). A practical guide to counterfactual estimators for causal inference with time-series cross-sectional data. *American Journal of Political Science*, 68(1), 160–176.
+- Rambachan, A., & Roth, J. (2023). A more credible approach to parallel trends. *Review of Economic Studies*, 90(5), 2555–2591.
+- Roth, J. (2026). Interpreting event-studies from recent difference-in-differences methods. *Japanese Economic Review*, 77(2), 275–288.
+- Xu, Y. (2017). Generalized synthetic control method: Causal inference with interactive fixed effects models. *Political Analysis*, 25(1), 57–76.

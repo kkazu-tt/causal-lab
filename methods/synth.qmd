@@ -298,6 +298,8 @@ print(f"処置前の RMSPE: {np.sqrt(np.mean(gap[pre] ** 2)):.3f}  "
 - **推論は置換（プラセボ）による。** 標準誤差の代わりに、ドナーを処置されたとみなした差の分布と比べる。p 値の細かさはドナーの数で決まる（Abadie, Diamond, and Hainmueller 2010）。
 - **波及効果に注意する。** 処置がドナーにも影響していれば（テロが周辺の地域の投資も減らした、など）、合成も動いてしまい、効果を取り違える。
 
+最近の論文をもとにした続き：[反事実を予測するパネルの推定](panel-counterfactual.qmd)。
+
 ## 参考文献
 
 - Abadie, A. (2021). Using synthetic controls: Feasibility, data requirements, and methodological aspects. *Journal of Economic Literature*, 59(2), 391–425.

@@ -287,6 +287,8 @@ print(f"推定した AMCE: {fit.params['x']:.3f}  95%信頼区間: [{lo:.3f}, {h
 - **下位集団どうしを AMCE の差で比べない。** AMCE の差は基準の水準への評価の差を含み、基準の水準の選び方で変わる。限界平均の差で比べる（Leeper, Hobolt, and Tilley 2020）。
 - **標準誤差は回答者でクラスターする。** 1人が何課題も答えるので、プロフィールを独立に扱うと標準誤差が小さく出すぎる。
 
+最近の論文をもとにした続き：[リスト実験](list-experiment.qmd)、[MRP](mrp.qmd)。
+
 ## 参考文献
 
 - Abramson, S. F., Koçak, K., & Magazinnik, A. (2022). What do we learn about voter preferences from conjoint experiments? *American Journal of Political Science*, 66(4), 1008–1020.

@@ -6,20 +6,27 @@ toc: false
 ```{r}
 #| include: false
 source("R/setup.R")
-# メニューと同じ順に並べる。ここに無いページは後ろに付く
-order <- c("did", "rd", "iv", "matching", "synth", "conjoint")
+# メニュー（_quarto.yml）と同じ分け方と順で並べる。ここに無いページがあれば止める
+groups <- list(
+  "差の差・パネル・時系列" = c("did", "did-staggered", "did-continuous", "synth", "panel-counterfactual", "local-projections"),
+  "回帰不連続と操作変数" = c("rd", "rd-boundary", "iv", "iv-covariates", "shift-share"),
+  "調整・機械学習・感度分析" = c("matching", "dml", "causal-forest", "sensitivity", "lee-bounds"),
+  "調査・実験・テキスト" = c("conjoint", "list-experiment", "mrp", "predicted-labels")
+)
 files <- list.files("_results", "\\.json$", full.names = TRUE)
-keys <- tools::file_path_sans_ext(basename(files))
-results <- lapply(files[order(match(keys, order, nomatch = length(order) + 1), keys)], jsonlite::fromJSON)
+results <- setNames(lapply(files, jsonlite::fromJSON), tools::file_path_sans_ext(basename(files)))
+stopifnot(setequal(names(results), unlist(groups)))
+feed <- jsonlite::fromJSON("_papers.json")
 python_version <- reticulate::import("platform")$python_version()
 
 icon <- function(paths) {
   sprintf('<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">%s</svg>', paths)
 }
-# lucide の circle-help・sigma・database・arrow-right・refresh-cw（ISC・一部 MIT。全文は LICENSES/lucide.txt）
+# lucide の circle-help・sigma・database・book-open・arrow-right・refresh-cw（ISC・一部 MIT。全文は LICENSES/lucide.txt）
 icon_question <- icon('<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>')
 icon_estimate <- icon('<path d="M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2"/>')
 icon_data <- icon('<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>')
+icon_recent <- icon('<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>')
 icon_go <- icon('<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>')
 icon_refresh <- icon('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>')
 
@@ -36,32 +43,37 @@ card <- function(r) {
     ""
   }
   sprintf(
-    '<a class="method-card" href="%s"><h3>%s</h3><p>%s<span>%s</span></p><p class="estimate">%s<span>%s %s%s<br>%s</span></p><p>%s<span>%s</span></p><span class="go">ページを開く %s</span></a>',
+    '<a class="method-card" href="%s"><h3>%s</h3><p>%s<span>%s</span></p><p class="estimate">%s<span>%s %s%s<br>%s</span></p><p>%s<span>%s</span></p>%s<span class="go">ページを開く %s</span></a>',
     esc(r$page), esc(r$method), icon_question, esc(r$question),
     icon_estimate, esc(r$estimand), num(r$estimate), interval, esc(r$estimator),
-    icon_data, esc(r$data), icon_go
+    icon_data, esc(r$data),
+    if (is.null(r$recent)) "" else sprintf("<p>%s<span>もとにした最近の論文: %s</span></p>", icon_recent, esc(r$recent)),
+    icon_go
   )
 }
 ```
 
 <p class="lead"><span class="phrase">因果推論・計量政治・計量経済の手法を、</span><span class="phrase">R と Python の実例で確かめる。</span></p>
 
-各ページは、実データでの推定（R と Python）、ブラウザの中でそのまま動かせる例、落とし穴、参考文献からなる。下の数字は、最後にサイトを作り直したときに各ページで計算した値である。
+各ページは、実データでの推定（R と Python）、ブラウザの中でそのまま動かせる例、落とし穴、参考文献からなる。下の数字は、最後にサイトを作り直したとき（`r format(Sys.time(), "%Y-%m-%d", tz = "Asia/Tokyo")`）に各ページで計算した値である。
 
 ```{r}
 #| output: asis
 #| echo: false
-built <- format(Sys.time(), "%Y-%m-%d", tz = "Asia/Tokyo")
 # Pandoc に HTML を区切らせないよう、生の HTML のブロックとして渡す
 cat("```{=html}\n")
 cat(sprintf(
-  '<div class="stat-row"><div class="stat"><p class="label">手法</p><p class="value">%d</p></div><div class="stat"><p class="label">R</p><p class="value">%s</p></div><div class="stat"><p class="label">Python</p><p class="value">%s</p></div><div class="stat"><p class="label">作り直した日</p><p class="value">%s</p></div></div>',
-  length(results), paste0(R.version$major, ".", R.version$minor), python_version, built
+  '<div class="stat-row"><div class="stat"><p class="label">手法</p><p class="value">%d</p></div><div class="stat"><p class="label"><a href="papers.html">新着の論文（90日）</a></p><p class="value">%d</p></div><div class="stat"><p class="label">R</p><p class="value">%s</p></div><div class="stat"><p class="label">Python</p><p class="value">%s</p></div></div>',
+  length(results), nrow(feed$papers), paste0(R.version$major, ".", R.version$minor), python_version
 ))
-cat('<div class="method-grid">', vapply(results, card, ""), "</div>", "```", sep = "\n")
+cat("\n```\n")
+for (g in names(groups)) {
+  cat(sprintf("\n## %s\n\n```{=html}\n", g))
+  cat('<div class="method-grid">', vapply(results[groups[[g]]], card, ""), "</div>", "```\n", sep = "\n")
+}
 ```
 
-区間は、ページが自分の区間を出している手法（回帰不連続の頑健な区間、操作変数の Anderson–Rubin の区間）はそれを、ほかは「推定値 ± 1.96 × 標準誤差」を出している。標準誤差が無い手法（合成統制法）は区間を出さない。
+区間は、ページが自分の区間を出している手法（回帰不連続の頑健な区間、操作変数の Anderson–Rubin の区間など）はそれを、ほかは「推定値 ± 1.96 × 標準誤差」を出している。標準誤差を出していない手法（合成統制法、MRP）は区間を出さない。
 
 ## 毎週の自動更新
 

@@ -1,0 +1,330 @@
+---
+title: "段階的に始まる処置の DID：代入法と感度分析"
+subtitle: "処置の時期がずれるパネルで、比べる群と基準の期間を選び、並行トレンドの崩れにどこまで耐えるかを測る"
+format: live-html
+engine: knitr
+---
+
+{{< include ../_extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| include: false
+source("R/setup.R")
+library(did)
+library(didimputation)
+library(fixest)
+library(HonestDiD)
+```
+
+このページは[差の差法（DID）](did.qmd)の続きである。処置の時期がずれるとき二元固定効果（TWFE）の回帰がなぜ偏るかは、そちらで扱った。ここでは、代わりに使う推定量どうしの違いと、並行トレンドが崩れたときの備えを扱う。
+
+## 何を推定するか
+
+処置を受けた単位の、処置後のすべての年についての平均処置効果（ATT）を推定する。処置が始まってからの年数ごとの ATT も推定する。効果は年数で変わりうるので、1つの平均だけでは見落とすことがある。学校でロック式の袋に携帯電話を入れさせる措置を調べた研究では、懲戒の件数が導入の年に増え、その後は薄れた（Allcott et al. 2026）。
+
+## 識別の仮定
+
+- **予期効果がない**：処置が始まる前に、それを見越して結果が動いていない。
+- **並行トレンド**：処置がなければ、処置群の結果は比較群と同じだけ変化していた。処置の時期がずれると、どの群の、どの期間について仮定するかに選択の余地が出る。主なものは次の3つである（Baker et al. 2026）。
+
+| 並行トレンドを仮定する範囲 | 比較群 | 基準の期間 | 推定量の例 |
+|---|---|---|---|
+| 処置後だけ、処置されないままの群との間 | 処置されないままの群 | 処置の直前 | Sun–Abraham、Callaway–Sant'Anna（`nevertreated`） |
+| 処置後だけ、まだ処置されていない群との間 | その時点でまだ処置されていない群 | 処置の直前 | Callaway–Sant'Anna（`notyettreated`） |
+| 処置前も含む全期間、すべての群の間 | その時点でまだ処置されていない群 | 処置前の全期間 | 代入法 |
+
+下の行ほど強い仮定で、使えるデータは増える。上の2行の推定量は、Sun and Abraham (2021) と Callaway and Sant'Anna (2021) による。
+
+## 最近の論文で変わったこと
+
+- **代入法：未処置の観察だけで「処置なし」を予測する。** まだ処置を受けていない観察だけで単位と年の固定効果を推定し、処置後の「処置がなかった場合の結果」を予測して、実際の結果から引く。効果のばらつき方に制限を置かず、誤差の分散が一定で系列相関もなければ、線形の不偏推定量の中で分散が最も小さい（Borusyak, Jaravel, and Spiess 2024）。
+- **どの並行トレンドを仮定したかを書く。** 全期間・全群の仮定は使えるデータを増やし、推定を精密にしうるが、処置前の傾きがそろっていなければ推定値が偏る。Baker et al. (2026) は、推定対象、仮定、推定量の順に決め、どの並行トレンドを置いたかを明記するよう勧める。段階的な処置に TWFE を使うことは勧めていない。
+- **処置前の検定に通るかではなく、どこまで崩れても結論が残るかを示す。** Rambachan and Roth (2023) は、並行トレンドの崩れを隣り合う期の間の変化で測り、処置後の崩れが処置前に見えた崩れの最大の $\bar M$ 倍を超えないと仮定し、そのもとで正しい信頼区間を作る。$\bar M$ を動かし、結論が変わる値を報告する。
+
+## 実データの例：正当防衛の拡大と殺人
+
+`did2s` パッケージの `castle` は、米国の50州を2000〜2010年について追ったデータで、Cheng and Hoekstra (2013) による。この期間に、正当防衛で相手を死なせうる力を使ってよい範囲を広げる法律（城の法理、castle doctrine）が21州で施行された。結果 `l_homicide` は、人口あたりの殺人の件数の対数である。元の論文は、この法律で殺人が約8%増えたと報告した。
+
+`effyear` は法律が施行された年で、この年から処置を受けたとみなす。施行が年の途中なら、最初の年の効果は薄まって見える。ここでは共変量を使わず、すべての州を同じ重みで扱う。元の論文の推定をそのまま再現したものではない。
+
+```{r}
+data(castle, package = "did2s")
+castle$g <- ifelse(is.na(castle$effyear), 0, castle$effyear) # 施行されなかった州は 0
+castle$e <- ifelse(castle$g > 0, castle$year - castle$g, NA) # 施行からの年数
+castle$D <- as.integer(castle$g > 0 & castle$year >= castle$g)
+table(施行の年 = castle$g[castle$year == 2000]) # 州の数
+```
+
+### 4つの推定量を並べる
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+# TWFE（比べるために出す）
+twfe <- feols(l_homicide ~ D | state + year, data = castle, cluster = ~state)
+
+# 代入法。horizon = TRUE で、施行からの年数ごとの効果を出す
+imp <- did_imputation(castle, "l_homicide", gname = "g", tname = "year", idname = "state")
+imp_es <- did_imputation(castle, "l_homicide", gname = "g", tname = "year", idname = "state", horizon = TRUE)
+
+# Sun–Abraham。施行されなかった州の年は、データの期間の外の値にする
+castle$g_sa <- ifelse(castle$g == 0, 10000, castle$g)
+sa <- feols(l_homicide ~ sunab(g_sa, year) | state + year, data = castle, cluster = ~state)
+
+# Callaway–Sant'Anna。比較群は、まだ施行されていない州
+set.seed(1) # 標準誤差を乗数ブートストラップで作るため
+cs <- att_gt(
+  yname = "l_homicide", tname = "year", idname = "state", gname = "g", data = castle,
+  control_group = "notyettreated", base_period = "universal"
+)
+cs_simple <- aggte(cs, type = "simple")
+
+imp
+summary(sa, agg = "att")
+```
+
+## Python
+
+```{python}
+import statsmodels.formula.api as smf
+
+# R で読んだデータを reticulate でそのまま受け取る
+castle = r.castle
+untreated = castle["D"] == 0
+
+# 1. 未処置の観察だけで、州と年の固定効果を推定する
+fe = smf.ols("l_homicide ~ C(state) + C(year)", data=castle[untreated]).fit()
+
+# 2. 処置後の観察の「処置がなかった場合」を予測し、実際の結果から引く
+treated = castle[~untreated].copy()
+treated["tau"] = treated["l_homicide"] - fe.predict(treated)
+
+# 3. 平均する
+att_py = treated["tau"].mean()
+print(f"代入法の ATT: {att_py:.6f}")
+print(treated.groupby("e")["tau"].agg(["mean", "size"]).round(4))
+```
+
+代入法は、固定効果の回帰と予測だけで書ける。点推定は R の `didimputation` と一致する。標準誤差には処置効果のばらつきの扱いが要るので、ここでは R の値を使う。
+
+:::
+
+```{r}
+#| include: false
+sa_att <- coeftable(summary(sa, agg = "att"))["ATT", ]
+est <- c(coef(twfe)[["D"]], imp$estimate, sa_att[["Estimate"]], cs_simple$overall.att)
+std <- c(se(twfe)[["D"]], imp$std.error, sa_att[["Std. Error"]], cs_simple$overall.se)
+covers_zero <- function(est, se) if (abs(est / se) < qnorm(0.975)) "0 を含む" else "0 を含まない"
+```
+
+```{r}
+#| echo: false
+data.frame(
+  推定量 = c("TWFE（fixest）", "代入法（didimputation）", "Sun–Abraham（fixest）", "Callaway–Sant'Anna（did）"),
+  推定値 = est, `標準誤差（州でクラスター）` = std,
+  `95%区間` = sprintf("%.3f〜%.3f", est - 1.96 * std, est + 1.96 * std), check.names = FALSE
+) |>
+  knitr::kable(digits = 3)
+```
+
+どの推定値も正で、代入法では殺人がおよそ `r round(100 * imp$estimate)`% 増えたと読める（対数の差なので近似）。ただし95%区間は、代入法では`r covers_zero(imp$estimate, imp$std.error)`が、Callaway–Sant'Anna では`r covers_zero(cs_simple$overall.att, cs_simple$overall.se)`。標準誤差は代入法のほうが大きい。分散が最小という性質は、誤差の分散が一定で系列相関も無いときのもので、小さい州ほど殺人率の揺れが大きいこのデータには当てはまらない。
+
+### なぜ推定値が違うのか
+
+```{r}
+#| fig-cap: "施行からの年数ごとの効果と、各点の95%区間。Callaway–Sant'Anna は施行の前年を0とする。代入法は処置前の全期間を基準にするので、処置後だけを描いた。5年後はフロリダ州しか無いので除いた。"
+cs_es <- aggte(cs, type = "dynamic", min_e = -5, max_e = 4)
+es <- rbind(
+  data.frame(e = cs_es$egt, est = cs_es$att.egt, se = cs_es$se.egt, m = "Callaway–Sant'Anna"),
+  data.frame(e = as.numeric(imp_es$term), est = imp_es$estimate, se = imp_es$std.error, m = "代入法")
+)
+es <- subset(es, e <= 4)
+ggplot(es, aes(e, est, colour = m, shape = m)) +
+  geom_hline(yintercept = 0, linewidth = 0.3) +
+  geom_vline(xintercept = -0.5, linetype = "dashed", linewidth = 0.3) +
+  geom_pointrange(aes(ymin = est - 1.96 * se, ymax = est + 1.96 * se), position = position_dodge(0.35)) +
+  scale_colour_manual(values = c(col_second, col_main), name = NULL) +
+  scale_shape_manual(values = c(17, 16), name = NULL) +
+  scale_x_continuous(breaks = -5:4) +
+  labs(x = "施行からの年数", y = "殺人（対数）への効果")
+```
+
+```{r}
+#| include: false
+pre <- cs_es$att.egt[cs_es$egt %in% -5:-2]
+# Callaway–Sant'Anna と同じ比較を、処置前の全期間の平均を基準にして行う（違いの原因を確かめる）
+Y <- xtabs(l_homicide ~ state + year, castle)
+g0 <- tapply(castle$g, castle$state, max)
+gt <- subset(expand.grid(g = 2005:2009, t = 2000:2010), t >= g)
+gt$att <- mapply(function(g, t) {
+  dy <- Y[, as.character(t)] - rowMeans(Y[, as.character(2000:(g - 1))])
+  mean(dy[g0 == g]) - mean(dy[g0 == 0 | g0 > t])
+}, gt$g, gt$t)
+all_pre <- weighted.mean(gt$att, table(g0)[as.character(gt$g)])
+# 推定値を1州が左右していないかを見る（番号42はサウスダコタ州）
+imp_no42 <- did_imputation(subset(castle, state != 42), "l_homicide", "g", "year", "state")$estimate
+```
+
+違いは、主に基準の期間から来る。施行の5年前から2年前までの係数は、施行の前年より平均で `r round(mean(pre), 3)` 高い。施行した州の殺人は、前年に低かったのである。前年だけを基準にする Callaway–Sant'Anna では、低い年からの戻りも効果に入る。同じ比較のまま基準を処置前の全期間の平均に替えると、`r round(cs_simple$overall.att, 3)` が `r round(all_pre, 3)` に変わり、代入法の `r sprintf("%.3f", imp$estimate)` に近づく。
+
+どちらが正しいかはデータからは決まらない。前年の低さが一時的な揺れなら、Callaway–Sant'Anna はその戻りを効果に数えてしまう。施行した州としない州の動きが昔から違っていたなら、代入法が古い年の違いを持ち込む。人口の少ないサウスダコタ州では、施行の前から殺人が増える傾向にあった。この1州を除くだけで、代入法の推定値は `r sprintf("%.3f", imp_no42)` になる。
+
+### 並行トレンドの崩れへの感度
+
+`HonestDiD` で、施行の年と翌年の効果の平均について調べる。係数は、21州すべてがそろう5年前から1年後までを使う。
+
+```{r}
+dyn <- aggte(cs, type = "dynamic", min_e = -5, max_e = 1)
+keep <- dyn$egt != -1 # 基準の年は0に固定されているので除く
+inf <- dyn$inf.function$dynamic.inf.func.e[, keep] # 州ごとの影響関数
+sens <- createSensitivityResults_relativeMagnitudes(
+  betahat = dyn$att.egt[keep],
+  sigma = crossprod(inf) / nrow(inf)^2, # 係数の分散共分散行列
+  numPrePeriods = 4, numPostPeriods = 2,
+  l_vec = c(1, 1) / 2, # 施行の年と翌年の平均
+  Mbarvec = c(0, 0.25, 0.5, 0.75, 1)
+)
+```
+
+```{r}
+#| echo: false
+#| fig-height: 3
+#| fig-cap: "処置後の崩れを、処置前に見えた最大の崩れの何倍まで許すかと、効果（施行の年と翌年の平均）の95%頑健区間。0 は並行トレンドが成り立つ場合。"
+ggplot(sens, aes(Mbar)) +
+  geom_hline(yintercept = 0, linewidth = 0.3) +
+  geom_errorbar(aes(ymin = lb, ymax = ub), width = 0.03, linewidth = 0.8, colour = col_main) +
+  scale_x_continuous(breaks = sens$Mbar) +
+  labs(x = "許す崩れの大きさ（処置前の最大の崩れの倍数）", y = "殺人（対数）への効果")
+```
+
+```{r}
+#| include: false
+max_pre <- max(abs(diff(dyn$att.egt[dyn$egt < 0])))
+robust <- sens$Mbar[sens$lb > 0 | sens$ub < 0] # 区間が 0 を含まない倍数
+sens_text <- if (length(robust) == 0) {
+  "どの大きさでも 0 を含む"
+} else {
+  sprintf("許す崩れがこの最大の%s倍までなら 0 を含まない", max(robust))
+}
+record(
+  "did-staggered",
+  method = "段階的に始まる処置の DID（代入法と感度分析）",
+  page = "methods/did-staggered.html",
+  data = "did2s::castle（米国50州、2000〜2010年）",
+  question = "正当防衛の範囲を広げる法律は殺人（対数）を増やしたか",
+  estimand = "ATT（州と年を同じ重みで平均）",
+  estimate = imp$estimate,
+  se = imp$std.error,
+  estimator = "代入法（didimputation）",
+  recent = "Baker, Callaway, Cunningham, Goodman-Bacon, and Sant'Anna (2026, JEL)",
+  att_imputation = imp$estimate,
+  att_imputation_python = reticulate::py$att_py,
+  twfe = est[1], sunab = est[3], cs = est[4],
+  # 推定に乱数は使わない。いまの値 0.080 の近く
+  expect = c(0.075, 0.085)
+)
+```
+
+処置前の係数が隣り合う年で動いた幅は、最大で `r round(max_pre, 3)` だった。効果の区間は、調べた`r nrow(sens)`つの大きさのうち、`r sens_text`。処置後の崩れをどこまで許すべきかは、同じ時期にほかに何が起きたかという知識で決める。
+
+## ブラウザで試す：基準の期間で偏りが変わる
+
+3つの群があり、1つは5年目から、1つは8年目から処置を受け、残りは最後まで受けない。本当の効果は処置の年に0.2で、毎年0.1ずつ伸びる。スライダーで、処置の直前の1年だけのずれと、処置される群だけの年あたりの伸びを加える。図の青が代入法、オレンジが Callaway–Sant'Anna、破線が本当の効果である。
+
+```{ojs}
+//| echo: false
+viewof dip = Inputs.range([-0.3, 0.3], {value: -0.2, step: 0.05, label: "処置の直前の1年だけのずれ"})
+viewof gap = Inputs.range([-0.1, 0.1], {value: 0, step: 0.01, label: "処置される群だけの年あたりの伸び"})
+```
+
+```{webr}
+#| autorun: true
+#| fig-width: 7
+#| fig-height: 4
+#| input:
+#|   - dip
+#|   - gap
+set.seed(4)
+n <- 60; years <- 1:10
+g <- rep(c(5, 8, Inf), each = 20)  # 処置が始まる年（Inf は処置されない）
+d <- expand.grid(id = 1:n, year = years)
+d$g <- g[d$id]
+d$e <- d$year - d$g                # 処置からの年数
+d$on <- d$e >= 0
+d$tau <- ifelse(d$on, 0.2 + 0.1 * d$e, 0)
+d$y <- rnorm(n)[d$id] + 0.05 * d$year + gap * d$year * (d$g < Inf) +
+  dip * (d$e == -1) + d$tau + rnorm(nrow(d), sd = 0.1)
+
+twfe <- coef(lm(y ~ on + factor(id) + factor(year), d))[["onTRUE"]]
+
+# 代入法：未処置の観察だけで固定効果を推定し、処置後の「処置なし」を予測する
+fe <- lm(y ~ factor(id) + factor(year), d[!d$on, ])
+d$imp <- d$y - predict(fe, d)
+imp <- tapply(d$imp[d$on], d$e[d$on], mean)
+
+# Callaway–Sant'Anna：処置の直前の年からの変化を、まだ処置されていない群と比べる
+Y <- matrix(d$y, n)
+gt <- subset(expand.grid(g = c(5, 8), t = years), t - g >= -3)
+gt$att <- mapply(function(g0, t) {
+  dy <- Y[, t] - Y[, g0 - 1]
+  mean(dy[g == g0]) - mean(dy[g > max(g0, t)])
+}, gt$g, gt$t)
+gt$e <- gt$t - gt$g
+cs <- tapply(gt$att, gt$e, mean)
+
+cat("本当の ATT:", round(mean(d$tau[d$on]), 3), " TWFE:", round(twfe, 3),
+    " 代入法:", round(mean(d$imp[d$on]), 3),
+    " Callaway–Sant'Anna:", round(mean(gt$att[gt$e >= 0]), 3), "\n")
+
+plot(-3:5, cs, type = "b", pch = 17, col = "#eb6834", xlim = c(-3, 6.2),
+     ylim = extendrange(c(cs, imp, 0, 0.7), f = 0.12), xlab = "処置からの年数", ylab = "効果")
+lines(0:5, imp, type = "b", pch = 19, col = "#2a78d6")
+lines(0:5, 0.2 + 0.1 * (0:5), lty = 2)
+abline(h = 0, col = "gray"); abline(v = -0.5, lty = 3)
+text(-3, max(cs[1:3]), "Callaway–Sant'Anna", adj = c(0, -1.2))  # 処置前の点の上に置く
+text(5, imp[6], "代入法", pos = 4)
+```
+
+ずれも伸びも0なら、代入法と Callaway–Sant'Anna は本当の ATT の近くに来るが、TWFE は低く出る。効果が年々伸びるのに、すでに処置された群を比較に使うからである。直前の1年だけを下げると Callaway–Sant'Anna が大きく上にずれ、代入法のずれは小さい。処置される群だけを伸ばすと、逆に代入法のほうが大きくずれる。どちらの偏りが大きいかは、並行トレンドの崩れ方で決まる。
+
+Python（Pyodide）では、効果の伸び方を変えて、代入法と TWFE を比べる。数字を書き換えて「Run Code」を押す。
+
+```{pyodide}
+import numpy as np
+import pandas as pd
+import statsmodels.formula.api as smf
+
+growth = 0.1  # 効果が1年ごとに伸びる大きさ
+rng = np.random.default_rng(4)
+d = pd.DataFrame([(i, t) for i in range(150) for t in range(1, 11)], columns=["id", "year"])
+d["g"] = np.repeat([5, 8, 99], 50)[d["id"]]  # 99 は処置されない群
+d["on"] = (d["year"] >= d["g"]).astype(int)
+d["tau"] = d["on"] * (0.2 + growth * (d["year"] - d["g"]))
+d["y"] = rng.normal(0, 1, 150)[d["id"]] + 0.05 * d["year"] + d["tau"] + rng.normal(0, 0.1, len(d))
+
+twfe = smf.ols("y ~ on + C(id) + C(year)", data=d).fit().params["on"]
+fe = smf.ols("y ~ C(id) + C(year)", data=d[d["on"] == 0]).fit()
+treated = d[d["on"] == 1]
+imputed = (treated["y"] - fe.predict(treated)).mean()
+print(f"本当の ATT: {treated['tau'].mean():.3f}  TWFE: {twfe:.3f}  代入法: {imputed:.3f}")
+```
+
+## 落とし穴
+
+- **処置前と処置後の係数は、同じ物差しとは限らない。** `did` の既定（`base_period = "varying"`）では、処置前の係数は前の年からの変化、処置後の係数は処置の直前からの変化になる。代入法の処置前の係数も、処置後とは基準が違う。効果が無く、崩れが一定の傾きでも、図には処置の時点で折れ目や段差が出る（Roth 2026）。`HonestDiD` に渡すのは、上のように `base_period = "universal"` でそろえた係数にする。
+- **$\bar M = 1$ は安全な基準とは限らない。** 処置前と処置後の期間の長さが近ければ自然な出発点になるが、処置と同時に大きな出来事が起きていれば、崩れは処置前より大きくなりうる。区間は後の期間ほど広がる（Rambachan and Roth 2023）。
+- **重みは推定対象を変える。** 重み無しは「平均的な州」、人口の重みは「平均的な住民」への効果である（Baker et al. 2026）。このデータでは、人口で重みを付けると代入法の推定値は `r round(did_imputation(castle, "l_homicide", "g", "year", "state", wname = "popwt")$estimate, 3)` になる。
+- **群が小さいと標準誤差が小さく出すぎる。** 代入法の標準誤差は、群と年ごとの平均からのばらつきで作るので、群が大きいことを前提にする（Borusyak, Jaravel, and Spiess 2024）。2005年と2009年に施行したのは1州ずつで、この2州の処置後のばらつきは0と数えられる。
+
+## 参考文献
+
+- Allcott, H., Baron, E. J., Dee, T., Duckworth, A. L., Gentzkow, M., & Jacob, B. (2026). The effects of school phone bans: National evidence from lockable pouches. *Quarterly Journal of Economics*. Advance online publication. https://doi.org/10.1093/qje/qjag050
+- Baker, A., Callaway, B., Cunningham, S., Goodman-Bacon, A., & Sant'Anna, P. H. C. (2026). Difference-in-differences designs: A practitioner's guide. *Journal of Economic Literature*, 64(2), 498–557.
+- Borusyak, K., Jaravel, X., & Spiess, J. (2024). Revisiting event-study designs: Robust and efficient estimation. *Review of Economic Studies*, 91(6), 3253–3285.
+- Callaway, B., & Sant'Anna, P. H. C. (2021). Difference-in-differences with multiple time periods. *Journal of Econometrics*, 225(2), 200–230.
+- Cheng, C., & Hoekstra, M. (2013). Does strengthening self-defense law deter crime or escalate violence? Evidence from expansions to castle doctrine. *Journal of Human Resources*, 48(3), 821–854.
+- Rambachan, A., & Roth, J. (2023). A more credible approach to parallel trends. *Review of Economic Studies*, 90(5), 2555–2591.
+- Roth, J. (2026). Interpreting event-studies from recent difference-in-differences methods. *Japanese Economic Review*, 77(2), 275–288.
+- Sun, L., & Abraham, S. (2021). Estimating dynamic treatment effects in event studies with heterogeneous treatment effects. *Journal of Econometrics*, 225(2), 175–199.

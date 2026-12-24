@@ -1,0 +1,306 @@
+---
+title: "シフトシェア操作変数（バーティク）"
+subtitle: "全国の産業ごとの変化を、地域の産業構成で重み付けして操作変数にする"
+format: live-html
+engine: knitr
+---
+
+{{< include ../_extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| include: false
+source("R/setup.R")
+library(fixest)
+library(ShiftShareSE)
+```
+
+## 何を推定するか
+
+地域への処置（例：輸入品との競争）が、地域の結果（例：雇用）に与える効果を推定する。処置は地域の事情とも関係するので、そのままの回帰は交絡を含む。そこで、2つの部品から操作変数を作る。
+
+- **シフト**：全国や海外で決まる、産業ごとの変化（例：ある産業の中国からの輸入の伸び）。
+- **シェア**：地域がその産業にどれだけさらされているか（例：前の時期の雇用に占めるその産業の割合）。
+
+地域の操作変数は「シェア × シフト」を産業について足したものである。Bartik (1991) が使ったので、バーティク操作変数とも呼ばれる。2SLS に入れれば係数は出る。難しいのは、何を外生と考えるのかと、標準誤差をどう計算するかである。
+
+## 識別の仮定
+
+外生性の根拠には2つの道があり、必要な仮定が違う（Borusyak, Hull, and Jaravel 2025）。
+
+- **シフトが外生**：産業ごとの変化が、産業に無作為に割り当てられたのと同じで、処置を通じてしか結果に効かない。産業の数が多く、少数の産業に偏っていないことも要る。シェアは内生でもよい。
+- **シェアが外生**：処置がなければ、ある産業のシェアが高い地域と低い地域の結果は同じだけ変化していた。差の差法の並行トレンドにあたる仮定を、産業ごとに置く。
+
+どちらの道でも、操作変数が処置を十分に動かすこと（関連性）が要る。
+
+## 最近の論文で変わったこと
+
+- **どちらの道で識別するかを先に決める。** 道によって、使う標準誤差も、確かめるべきバランスも違う。通常の頑健な標準誤差やクラスター標準誤差でよいのはシェアの側の道で、シフトの側の道では次に述べる専用のものが要る。シェアが、いろいろなショックへのさらされ方をまとめて表す一般的なもの（産業別の雇用割合など）なら、シェアの外生性は主張しにくい（Borusyak, Hull, and Jaravel 2025）。
+- **通常の標準誤差は小さく出すぎる。** 産業構成が似た地域は、離れていても同じショックを受けるので、残差が相関する。効果のない乱数のシフトで回帰すると、5%の検定が、不均一分散に頑健な標準誤差で最大55%、州でクラスターしても最大45%の割合で棄却した。Adão, Kolesár, and Morales (2019) は、この相関を許す標準誤差（AKM）と、帰無仮説を課して作る区間（AKM0）を示した。
+- **同じ係数を、産業を単位にした回帰で出せる。** 地域の結果と処置を統制変数で残差化し、産業ごとにシェアで平均して、シフトを操作変数にする。係数は地域の 2SLS と同じになり、シフトが割り当てられた単位で推定するので標準誤差も正しくなる（Borusyak, Hull, and Jaravel 2022）。
+- **シェアの合計が1でなければ、合計を統制する。** シフトが製造業にしかなく、その平均が正だと、操作変数は製造業の割合が高い地域で自動的に大きくなる。期が複数なら、合計と期の交互作用を入れる（Borusyak, Hull, and Jaravel 2022, 2025）。
+
+## 実データの例：中国からの輸入と製造業の雇用
+
+`ShiftShareSE` パッケージの `ADH` は、Autor, Dorn, and Hanson (2013) のデータの一部である。米国の722の通勤圏を2つの期（1990年代と2000〜2007年）について並べた1,444行で、次の変数を使う。変化は10年あたりに換算してある。
+
+- 結果：生産年齢人口に占める製造業の雇用の割合の変化（ポイント）
+- 処置：中国からの輸入の増加への地域のさらされ方（労働者1人あたり1,000ドル）
+- シフト：米国以外の高所得国8か国への、中国からの輸入の産業ごとの伸び
+- シェア：10年前の、地域の雇用に占める製造業の各産業の割合（行が通勤圏と期、列が産業と期の行列 `W`）
+
+中国の生産性の向上が、産業ごとに見れば無作為に近い、と考える。つまりシフトの外生性の道をとる。
+
+```{r}
+cz <- transform(ADH$reg, t2 = as.integer(t2)) # t2 = 1 が 2000〜2007年
+W <- ADH$W
+sic3 <- ADH$sic %/% 10                 # 産業分類の上3桁
+cz$lag_mfg <- rowSums(W)               # シェアの合計 = 10年前の製造業の割合
+cz$lag_mfg_90 <- cz$lag_mfg * (cz$t2 == 0)
+cz$lag_mfg_00 <- cz$lag_mfg * (cz$t2 == 1)
+round(quantile(cz$lag_mfg), 2)
+```
+
+シェアの合計は1よりずっと小さく、地域によって大きく違う。
+
+### 3つの定式化と標準誤差
+
+統制変数を3通りに変える。定式化 (1) は Autor, Dorn, and Hanson (2013) のもので、期の初めの製造業の割合を統制する。(2) はそれを、シェアの合計（10年前の製造業の割合）に置き換える。(3) はシェアの合計を期ごとに分けて入れる。
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+common <- "t2 + l_sh_popedu_c + l_sh_popfborn + l_sh_empl_f + l_sh_routine33 + l_task_outsource + division"
+controls <- c(
+  "(1) 期の初めの製造業の割合" = "l_shind_manuf_cbp",
+  "(2) シェアの合計" = "lag_mfg",
+  "(3) シェアの合計 × 期" = "lag_mfg_90 + lag_mfg_00"
+)
+# AKM は、産業分類の上3桁が同じ産業のシフトどうしの相関を許す
+fits <- lapply(controls, function(x) {
+  ivreg_ss(as.formula(paste("d_sh_empl_mfg ~", common, "+", x, "| shock")),
+           X = IV, data = cz, W = W, weights = weights,
+           region_cvar = statefip, sector_cvar = sic3,
+           method = c("region_cluster", "akm", "akm0"))
+})
+fits[[3]]
+```
+
+## Python
+
+```{python}
+import numpy as np
+from linearmodels.iv import IV2SLS
+
+cz, W = r.cz, np.asarray(r.W)
+fit_py = IV2SLS.from_formula(
+    "d_sh_empl_mfg ~ 1 + t2 + l_sh_popedu_c + l_sh_popfborn + l_sh_empl_f + l_sh_routine33"
+    " + l_task_outsource + C(division) + lag_mfg_90 + lag_mfg_00 + [shock ~ IV]",
+    data=cz, weights=cz["weights"],
+).fit(cov_type="clustered", clusters=cz["statefip"])
+beta_py = fit_py.params["shock"]
+
+# AKM の標準誤差（定式化 (3)）。sw は回帰の重みの平方根
+w = cz["weights"].to_numpy()
+sw = np.sqrt(w)
+C = fit_py.model.exog.ndarray
+def residualize(v):
+    return v - C @ np.linalg.lstsq(sw[:, None] * C, sw * v)[0]
+
+z = residualize(cz["IV"].to_numpy())
+e = residualize((cz["d_sh_empl_mfg"] - beta_py * cz["shock"]).to_numpy())
+g_hat = np.linalg.lstsq(sw[:, None] * W, sw * z)[0]  # 残差化したシフト
+score = np.bincount(np.asarray(r.sic3, dtype=int), weights=g_hat * (W.T @ (w * e)))
+akm_py = np.sqrt((score**2).sum()) / abs((w * z * cz["shock"]).sum())
+print(f"係数 {beta_py:.4f}  州でクラスター {fit_py.std_errors['shock']:.4f}  AKM {akm_py:.4f}")
+```
+
+係数と AKM の標準誤差は R の `ShiftShareSE` と一致する。
+
+:::
+
+```{r}
+#| include: false
+tab <- do.call(rbind, lapply(names(fits), function(n) {
+  f <- fits[[n]]
+  data.frame(spec = n, beta = f$beta, cluster = f$se[["Reg. cluster"]], akm = f$se[["AKM"]],
+             akm0 = sprintf("[%.3f, %.3f]", f$ci.l[["AKM0"]], f$ci.r[["AKM0"]]))
+}))
+main <- fits[[3]]
+covers_zero <- function(m) if (main$ci.l[[m]] < 0 && main$ci.r[[m]] > 0) "0 を含む" else "0 を含まない"
+
+record(
+  "shift-share",
+  method = "シフトシェア操作変数（バーティク）",
+  page = "methods/shift-share.html",
+  data = "ShiftShareSE::ADH（米国722の通勤圏 × 2期）",
+  question = "中国からの輸入の増加は、製造業の雇用の割合を何ポイント下げたか（1人あたり1,000ドルにつき）",
+  estimand = "IV の係数",
+  estimate = main$beta,
+  se = main$se[["AKM"]],
+  estimator = "シフトシェア 2SLS（シェアの合計 × 期を統制）、AKM の標準誤差（ShiftShareSE）",
+  recent = "Borusyak, Hull, and Jaravel (2025, JEP)",
+  beta = main$beta,
+  beta_python = unname(reticulate::py$beta_py),
+  akm_se = main$se[["AKM"]],
+  akm_se_python = unname(reticulate::py$akm_py),
+  cluster_se = main$se[["Reg. cluster"]],
+  adh = fits[[1]]$beta,
+  # Borusyak, Hull, and Jaravel (2022) の表4の3列目（-0.267）に近い範囲。外れたら CI が公開を止める
+  expect = c(-0.285, -0.26)
+)
+```
+
+```{r}
+#| echo: false
+knitr::kable(tab, digits = 3, col.names = c(
+  "統制", "係数", "標準誤差：州でクラスター", "標準誤差：AKM", "AKM0 の95%区間"
+))
+```
+
+定式化 (1) の係数は Autor, Dorn, and Hanson (2013) の値（-0.596）と一致する。3つの定式化の順に、Borusyak, Hull, and Jaravel (2022) の表4は -0.596、-0.489、-0.267 である。(2) と (3) がわずかにずれるのは、シェアの行列が違うからと考えられる（ここでは産業と期の組が`r ncol(W)`、彼らは794）。
+
+係数は (3) で大きく縮む。2000年代は、中国からの輸入も製造業の縮小も1990年代より速かった。(1) と (2) は、期のダミーを入れていても、製造業の縮小が速まった分まで輸入の効果に数えてしまう。(3) は、同じ期の中で産業どうしを比べた分だけを使う（Borusyak, Hull, and Jaravel 2022）。輸入が1人あたり1,000ドル増えると、製造業の雇用の割合は`r sprintf("%.2f", -main$beta)`ポイント下がると読める。
+
+AKM の標準誤差は、州でクラスターしたものの`r sprintf("%.1f", tab$akm[3] / tab$cluster[3])`倍である。定式化 (3) の95%区間は、AKM では`r covers_zero("AKM")`。AKM0 では`r covers_zero("AKM0")`（上端は`r sprintf("%.3f", main$ci.r[["AKM0"]])`）。図で並べる。
+
+```{r}
+#| fig-cap: "製造業の雇用の割合への効果と95%区間。統制の3通りごとに、標準誤差の計算を変えた。"
+#| fig-height: 3.2
+ci <- do.call(rbind, lapply(names(fits), function(n) {
+  m <- c("Reg. cluster", "AKM", "AKM0")
+  data.frame(spec = n, method = factor(m, rev(m), c("AKM0", "AKM", "州でクラスター")),
+             beta = fits[[n]]$beta, lo = fits[[n]]$ci.l[m], hi = fits[[n]]$ci.r[m])
+}))
+ggplot(ci, aes(beta, method)) +
+  geom_vline(xintercept = 0, linewidth = 0.3) +
+  geom_errorbar(aes(xmin = lo, xmax = hi), orientation = "y", width = 0, linewidth = 0.6, colour = col_main) +
+  geom_point(size = 2.5, colour = col_main) +
+  scale_x_continuous(breaks = c(-1, -0.5, 0)) +
+  facet_wrap(~spec) +
+  labs(x = "係数（輸入が1人あたり1,000ドル増えたときのポイント）", y = NULL)
+```
+
+### 産業を単位にした同じ回帰
+
+データには、地域ごとに合計した操作変数だけが入っている。操作変数は `W` とシフトの積なので、連立方程式を解けばシフトが戻る。結果と処置を (3) の統制変数で残差化し、産業ごとにシェアで平均する。
+
+```{r}
+g <- qr.coef(qr(W), cz$IV)                      # 産業ごとのシフト
+rhs <- paste(common, "+", controls[[3]])
+by_industry <- function(v) {
+  e <- resid(lm(as.formula(paste(v, "~", rhs)), data = cz, weights = weights))
+  colSums(cz$weights * W * e) / colSums(cz$weights * W)
+}
+ind <- data.frame(
+  y = by_industry("d_sh_empl_mfg"), x = by_industry("shock"), g = g,
+  size = colSums(cz$weights * W), sic3 = sic3,
+  period = factor(colSums(W[cz$t2 == 1, ]) > 0, labels = c("1990年代", "2000年代"))
+)
+# 期のダミーは、地域の側の「シェアの合計 × 期」にあたる
+shift_level <- feols(y ~ 1 | period | x ~ g, data = ind, weights = ~size, cluster = ~sic3)
+coeftable(shift_level)
+```
+
+```{r}
+#| include: false
+share <- ind$size / sum(ind$size)
+eff <- 1 / sum(share^2)
+eff3 <- 1 / sum(tapply(share, ind$sic3, sum)^2)
+stopifnot(abs(coef(shift_level)[["fit_x"]] - main$beta) < 1e-5) # 丸めた操作変数からシフトを戻すので、丸めの分だけずれる
+```
+
+係数は、地域の 2SLS の`r sprintf("%.4f", main$beta)`と同じである。標準誤差は`r sprintf("%.3f", se(shift_level)[["fit_x"]])`で、Borusyak, Hull, and Jaravel (2022) の値（0.099）に近い。上の AKM の標準誤差（`r sprintf("%.3f", main$se[["AKM"]])`）とは、標本が大きければ同じになるが、有限の標本では少し違う（Borusyak, Hull, and Jaravel 2022）。
+
+地域は1,444行あるが、比べているのは産業である。重みの集中度から計算した実質的な産業の数（重みの2乗の和の逆数）は、産業と期の組で数えると`r round(eff)`で、期をまたいで産業分類の上3桁でまとめると`r round(eff3)`になる。標本の大きさは、地域の数ではなくこの数で考える。
+
+## ブラウザで試す：産業構成が似た地域の残差
+
+スライダーを動かすと、ブラウザの中の R（webR）が、300地域のデータを400回作る。シフトは乱数で、効果は0である。それでも、地域の残差に産業ごとの見えないショックが含まれると、通常の標準誤差による t 値は標準正規分布（曲線）より大きく広がる。
+
+```{ojs}
+//| echo: false
+viewof hidden = Inputs.range([0, 1], {value: 0.7, step: 0.1, label: "残差のうち産業のショックの強さ"})
+viewof K = Inputs.range([10, 200], {value: 50, step: 10, label: "産業の数"})
+```
+
+```{webr}
+#| autorun: true
+#| fig-width: 7
+#| fig-height: 4
+#| input:
+#|   - hidden
+#|   - K
+set.seed(6)
+n <- 300; reps <- 400
+W <- matrix(rgamma(n * K, 0.1), n)
+W <- W / rowSums(W)                                  # シェア（合計は1）
+G <- matrix(rnorm(K * reps), K)                      # シフト（列が1回分）
+U <- W %*% matrix(rnorm(K * reps), K)                # 産業ごとの見えないショック
+Y <- hidden * U / sd(U) + sqrt(1 - hidden^2) * matrix(rnorm(n * reps), n)
+
+center <- function(m) sweep(m, 2, colMeans(m))
+Z <- center(W %*% G); Y <- center(Y)                 # 操作変数を直接の説明変数にした回帰
+b <- colSums(Z * Y) / colSums(Z^2)
+E <- Y - sweep(Z, 2, b, "*")
+t_usual <- b * colSums(Z^2) / sqrt(colSums(Z^2 * E^2)) # 不均一分散に頑健
+Gc <- sweep(G, 2, colMeans(W %*% G))
+t_akm <- b * colSums(Z^2) / sqrt(colSums(Gc^2 * crossprod(W, E)^2))
+reject <- function(t) 100 * mean(abs(t) > 1.96)
+cat(sprintf("効果は0なのに5%%の検定が棄却した割合: 通常 %.0f%%  AKM %.0f%%\n",
+            reject(t_usual), reject(t_akm)))
+
+hist(pmax(-8, pmin(8, t_usual)), breaks = seq(-8, 8, 0.5), freq = FALSE, ylim = c(0, 0.45),
+     col = "#2a78d6", border = "white", main = "", xlab = "通常の標準誤差による t 値", ylab = "密度")
+curve(dnorm(x), add = TRUE, lwd = 2, col = "#eb6834")
+text(2.1, 0.38, "標準正規分布", pos = 4, col = "#eb6834")
+abline(v = c(-1.96, 1.96), lty = 2)
+```
+
+産業のショックを0にすると、通常の標準誤差でも棄却の割合は5%に近い。強くすると大きく上がる。AKM はずっと低く抑える。ただし、産業が10しかないと、AKM でも2割ほど棄却する。
+
+次は Python（ブラウザの中の Pyodide）で、シェアの合計が1でない場合を試す。製造業の割合が高い地域ほど、輸入とは関係なく雇用が減っている。本当の効果は -1 で、合計を統制しないと推定値は離れる。`mean_shift` を0にすると、統制しなくても -1 に近づく。どちらの場合も、産業を単位にした回帰の係数は地域の 2SLS と同じになる。
+
+```{pyodide}
+import numpy as np
+import statsmodels.api as sm
+
+mean_shift = 2.0  # シフトの平均。製造業だけに正の変化がある
+rng = np.random.default_rng(7)
+n, K = 500, 100
+S = rng.uniform(0.1, 0.6, n)                       # シェアの合計（製造業の割合）
+W = rng.dirichlet(np.full(K, 0.05), n) * S[:, None]
+g = mean_shift + rng.normal(size=K)
+z = W @ g
+u = rng.normal(scale=0.3, size=n)                  # 観察できない交絡
+x = z + u                                          # 処置
+y = -1 * x - 2 * S + 2 * u                         # 本当の効果は -1
+
+one = np.ones((n, 1))
+s = W.sum(axis=0)                                  # 産業の重み
+for name, C in [("統制なし", one), ("合計を統制", np.column_stack([one, S]))]:
+    ry, rx, rz = (sm.OLS(v, C).fit().resid for v in (y, x, z))
+    region = (rz @ ry) / (rz @ rx)
+    # 産業を単位にした回帰: 残差をシェアで平均し、シフトを操作変数にする
+    yk, xk = W.T @ ry / s, W.T @ rx / s
+    industry = np.sum(s * g * yk) / np.sum(s * g * xk)
+    print(f"{name}: 地域の 2SLS {region:.3f}  産業の回帰 {industry:.3f}")
+```
+
+## 落とし穴
+
+- **州でクラスターしても直らない。** 残差の相関は、地理の近さではなく産業構成の近さから来る。Adão, Kolesár, and Morales (2019) は、このデータで、州でクラスターしても区間がほとんど変わらず、AKM と AKM0 では広がることを示した。
+- **産業が少ない、または1つの産業が大きいと、AKM も棄却しすぎる**（Adão, Kolesár, and Morales 2019）。実質的な産業の数と、シフトの平均・ばらつきを報告する。バランスの検定は、地域の側だけでなく産業の側でも行う（Borusyak, Hull, and Jaravel 2022, 2025）。
+- **シェアの外生性の道をとるなら、効いているシェアを示す。** シフトシェアの推定値は、シェアを1つずつ操作変数にした推定値を、重みを付けて足したものとして書ける（重みの合計は1だが、負の重みもありうる）。この重み（Rotemberg の重み）が大きい産業について、処置前の傾向やバランスを確かめる（Goldsmith-Pinkham, Sorkin, and Swift 2020; Borusyak, Hull, and Jaravel 2025）。
+- **シフトが何期も続いて相関すると、過去のシフトの遅れた効果が混ざる。** シェアを前の時期のものにするだけでは、この問題は解けない（Borusyak, Hull, and Jaravel 2025）。
+- **効果が一様でないとき、LATE と読めるのはシフトの側の道である。** シフトが無作為に近く、互いに相関せず、単調性が成り立てば、推定値は効果の正の重みの平均になる。シェアの側の道では、その解釈は難しい（Borusyak, Hull, and Jaravel 2025）。
+
+## 参考文献
+
+- Adão, R., Kolesár, M., & Morales, E. (2019). Shift-share designs: Theory and inference. *Quarterly Journal of Economics*, 134(4), 1949–2010.
+- Autor, D. H., Dorn, D., & Hanson, G. H. (2013). The China syndrome: Local labor market effects of import competition in the United States. *American Economic Review*, 103(6), 2121–2168.
+- Bartik, T. J. (1991). *Who Benefits from State and Local Economic Development Policies?* W.E. Upjohn Institute for Employment Research.
+- Borusyak, K., Hull, P., & Jaravel, X. (2022). Quasi-experimental shift-share research designs. *Review of Economic Studies*, 89(1), 181–213.
+- Borusyak, K., Hull, P., & Jaravel, X. (2025). A practical guide to shift-share instruments. *Journal of Economic Perspectives*, 39(1), 181–204.
+- Goldsmith-Pinkham, P., Sorkin, I., & Swift, H. (2020). Bartik instruments: What, when, why, and how. *American Economic Review*, 110(8), 2586–2624.

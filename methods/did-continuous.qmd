@@ -1,0 +1,257 @@
+---
+title: "処置の強さが連続な DID"
+subtitle: "処置を受けたかどうかではなく「どれだけ受けたか」が違うとき、効果の水準と傾きを分けて推定する"
+format: live-html
+engine: knitr
+---
+
+{{< include ../_extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| include: false
+source("R/setup.R")
+library(contdid)
+```
+
+このページは[差の差法（DID）](did.qmd)の続きで、税の引き上げ幅や補助金の額のように、処置の量が単位ごとに違う場合を扱う。
+
+## 何を推定するか
+
+処置の量を $d$ と書く。問いは2種類ある。
+
+- **水準**：量 $d$ の処置を受けた群で、処置がまったく無かった場合と比べて結果がどれだけ変わったか。これを $ATT(d|d)$ と書く。処置を受けた単位の全体で平均したものが、ふつうの ATT に当たる。
+- **傾き**：処置の量を少し増やすと、結果がどれだけ変わるか。平均因果反応（ACRT）と呼ぶ。
+
+処置が「あり・なし」だけなら2つは同じになる。量が連続だと別の問いになり、要る仮定も違う（Callaway, Goodman-Bacon, and Sant'Anna 2026）。
+
+## 識別の仮定
+
+- **予期効果がなく、処置を受けない単位がいる**：最初の期にはどの単位も処置を受けておらず、2期目にも処置を受けない単位が残る。
+- **並行トレンド**：処置がなければ、どの量の群の結果も、処置を受けなかった群と同じだけ変化していた。水準はこれで推定できる。
+- **強い並行トレンド**：処置を受けた単位の全員が量 $d$ を受けていたら、その平均の変化は、実際に量 $d$ を受けた群の変化と同じになる。傾きにはこちらが要る。どの量を受けるかが効きやすさと関係しないことを求めるので、多くの場合はより強い仮定で、ずっと強いこともある。
+
+## 最近の論文で変わったこと
+
+- **並行トレンドだけでは、量の違う群どうしの比較は因果効果にならない。** 量の多い群と少ない群の差には、量の違いによる効果のほかに、同じ量に対する効き方が群で違う分（選択の偏り）が混ざる。Callaway, Goodman-Bacon, and Sant'Anna (2026) は、普通の並行トレンドを仮定したと書きながら、強い並行トレンドを仮定したかのように結果を読む論文が多いと指摘する。
+- **TWFE の係数を1つの要約として使わない。** 結果を「処置後 × 処置の量」に回帰した係数は、何を部品とみなすかで解釈が変わり、どの解釈にも難点がある。水準の加重平均とみると、重みの合計は1ではなく0になる。量が平均より少ない単位は、処置を受けていても比較群の側に回る。
+- **知りたいものを先に決めて、別々に推定する。** 水準の平均は、処置を受けた単位と受けない単位の変化の差で足りる。傾きの平均は、処置を受けた単位の中で変化を量に当てはめ、その微分を平均する。
+
+## 実データの例：たばこ税の引き上げと消費
+
+`AER` パッケージの `CigarettesSW` は、米国の本土48州の、1985年と1995年のたばこの消費と税のデータである（Stock and Watson 2007 の例題のデータ）。`packs` は1人あたりの箱数、`tax` は連邦・州・地方の1箱あたりの税（セント）の合計を表す。この間に連邦の税が16セントから24セントへ上がったので、どの州でも税は8セント以上増えた。8セントを引いた残りを、州と地方による引き上げ幅とみなし、処置の量とする。
+
+元の設定では、最初の期にはどの単位も処置を受けていない。たばこ税は1985年にもあったので、ここでは「税があること」ではなく「税を引き上げたこと」を処置とみなす。金額は名目で、物価の調整はしない。
+
+```{r}
+data(CigarettesSW, package = "AER")
+cig <- reshape(CigarettesSW[, c("state", "year", "packs", "tax")],
+  idvar = "state", timevar = "year", direction = "wide"
+)
+cig$dose <- round(cig$tax.1995 - cig$tax.1985 - 8, 2)     # 州と地方による引き上げ幅（セント）
+cig$dy <- log(cig$packs.1995) - log(cig$packs.1985)       # 消費（対数）の変化
+summary(cig$dose[cig$dose > 0])
+```
+
+引き上げなかったのは `r sum(cig$dose == 0)` 州（`r paste(cig$state[cig$dose == 0], collapse = "、")`）で、残りの `r sum(cig$dose > 0)` 州が処置を受けた群になる。
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+# contdid は縦長のデータを使う。g は処置が始まる年（引き上げなかった州は 0）
+long <- merge(CigarettesSW, cig[, c("state", "dose")])
+long <- transform(long,
+  id = as.integer(state), year = as.integer(as.character(year)),
+  lpacks = log(packs), g = ifelse(dose > 0, 1995, 0)
+)
+fit <- function(degree) {
+  set.seed(1) # 標準誤差を乗数ブートストラップで作るため
+  cont_did(
+    yname = "lpacks", dname = "dose", gname = "g", tname = "year", idname = "id", data = long,
+    target_parameter = "level", aggregation = "dose", control_group = "nevertreated",
+    degree = degree, num_knots = 0, # 節の無い2次式。州が少ないので単純な形にする
+    dvals = seq(2, 54, by = 1)
+  )
+}
+res <- fit(degree = 2)
+summary(res)
+
+# 2期なら、TWFE の係数は「変化を処置の量に回帰した係数」と同じになる
+twfe <- lm(dy ~ dose, data = cig)
+coef(twfe)["dose"]
+```
+
+## Python
+
+```{python}
+import numpy as np
+
+w = r.cig
+treated = w["dose"] > 0
+d, dy = w.loc[treated, "dose"], w.loc[treated, "dy"]
+base = w.loc[~treated, "dy"].mean()  # 引き上げなかった州の変化
+
+# 水準：処置を受けた州と受けない州の変化の差
+att_py = dy.mean() - base
+
+# 傾き：処置を受けた州だけで2次式を当てはめ、微分を州ごとに求めて平均する
+b2, b1, b0 = np.polyfit(d, dy - base, 2)
+acrt_py = (b1 + 2 * b2 * d).mean()
+
+twfe_py = np.polyfit(w["dose"], w["dy"], 1)[0]
+print(f"ATT: {att_py:.6f}  ACRT の平均: {acrt_py:.6f}  TWFE: {twfe_py:.6f}")
+```
+
+2期で節の無い2次式なら、`contdid` の点推定は平均の差と多項式の回帰だけで再現できる。
+
+:::
+
+```{r}
+#| include: false
+att <- res$overall_att
+acrt <- res$overall_acrt
+slope <- coef(twfe)[["dose"]]
+no_zero <- coef(lm(dy ~ dose, data = cig, subset = dose > 0))[["dose"]]
+low <- sum(cig$dose < mean(cig$dose))
+# 1985年の税額を共変量に入れて、傾きがどれだけ変わるかを見る
+adj <- lm(dy ~ dose + I(dose^2) + tax.1985, data = cig, subset = dose > 0)
+acrt_adj <- mean(coef(adj)[["dose"]] + 2 * coef(adj)[["I(dose^2)"]] * cig$dose[cig$dose > 0])
+record(
+  "did-continuous",
+  method = "処置の強さが連続な DID",
+  page = "methods/did-continuous.html",
+  data = "AER::CigarettesSW（米国本土48州、1985年と1995年）",
+  question = "州のたばこ税の引き上げは、たばこの消費（1人あたり箱数の対数）を減らしたか",
+  estimand = "ATT（引き上げた州の平均）",
+  estimate = att,
+  se = res$overall_att_se,
+  estimator = "連続な処置の DID（contdid）",
+  recent = "Callaway, Goodman-Bacon, and Sant'Anna (2026, AER)",
+  att = att, att_python = reticulate::py$att_py,
+  acrt = acrt, acrt_python = reticulate::py$acrt_py,
+  acrt_se = res$overall_acrt_se,
+  twfe = slope, twfe_python = reticulate::py$twfe_py,
+  # 点推定に乱数は使わない。いまの値 -0.140 の近く
+  expect = c(-0.145, -0.135)
+)
+```
+
+引き上げた州では、引き上げなかった州と比べて消費が平均で約 `r round(100 * (1 - exp(att)))`% 減った（95%区間は対数で `r sprintf("%.3f〜%.3f", att - 1.96 * res$overall_att_se, att + 1.96 * res$overall_att_se)`）。これは並行トレンドだけで言える。強い並行トレンドまで認めれば、引き上げを1セント増やすごとに消費が約 `r sprintf("%.1f", -100 * acrt)`% 減ると読める（標準誤差は `r round(100 * res$overall_acrt_se, 2)` ポイント）。傾きは当てはめる式で動き、1次式では約 `r sprintf("%.1f", -100 * fit(1)$overall_acrt)`%、3次式では約 `r sprintf("%.1f", -100 * fit(3)$overall_acrt)`% になる。
+
+```{r}
+#| echo: false
+#| fig-cap: "左は引き上げ幅ごとの水準の効果、右はその傾き。線は2次式の推定、帯は各点の95%区間。左の点は州で、引き上げなかった州の平均からの変化の差を表す。右を因果効果と読むには、強い並行トレンドが要る。"
+panels <- c("水準：引き上げなかった場合との差", "傾き：1セント増やしたときの変化")
+curves <- rbind(
+  data.frame(d = res$dose, est = res$att.d, se = res$att.d_se, panel = panels[1]),
+  data.frame(d = res$dose, est = res$acrt.d, se = res$acrt.d_se, panel = panels[2])
+)
+curves$panel <- factor(curves$panel, levels = panels)
+states <- with(subset(cig, dose > 0), data.frame(
+  d = dose, est = dy - mean(cig$dy[cig$dose == 0]), panel = factor(panels[1], levels = panels)
+))
+ggplot(curves, aes(d, est)) +
+  geom_hline(yintercept = 0, linewidth = 0.3) +
+  geom_ribbon(aes(ymin = est - 1.96 * se, ymax = est + 1.96 * se), fill = col_main, alpha = 0.18) +
+  geom_line(colour = col_main, linewidth = 0.9) +
+  geom_point(data = states, colour = col_second, size = 1.3) +
+  facet_wrap(~panel, scales = "free_y") +
+  labs(x = "州と地方による引き上げ幅（1箱あたりセント）", y = "消費（対数）")
+```
+
+TWFE の係数は `r sprintf("%.4f", slope)` で、処置を受けた州の平均の引き上げ幅を掛けると `r sprintf("%.3f", slope * mean(cig$dose[cig$dose > 0]))` になり、このデータでは ATT の `r sprintf("%.3f", att)` に近い。ただし、いつもそうなるわけではない。引き上げ幅が平均の `r round(mean(cig$dose), 1)` セントより小さい州は `r low` 州あり、TWFE はこれを比較群の側に置くが、本当に引き上げなかったのはそのうち `r sum(cig$dose == 0)` 州だけである。係数は処置を受けない単位の数にも左右される。この例では外しても `r sprintf("%.4f", no_zero)` とほとんど変わらないが、Callaway, Goodman-Bacon, and Sant'Anna (2026) が調べた病院のデータでは、外すと係数が78%縮んだ。
+
+### 強い並行トレンドはもっともらしいか
+
+```{r}
+#| echo: false
+cig$group <- cut(cig$dose, c(-1, 0, 10, 20, 60), labels = c("なし", "10セント以下", "10〜20セント", "20セント超"))
+by_group <- function(x) as.vector(tapply(x, cig$group, mean))
+data.frame(
+  引き上げ幅 = levels(cig$group), 州の数 = as.vector(table(cig$group)),
+  `1985年の税（セント）` = by_group(cig$tax.1985), `1985年の箱数` = by_group(cig$packs.1985),
+  `消費の変化（対数）` = by_group(cig$dy), `なしとの差` = by_group(cig$dy) - mean(cig$dy[cig$dose == 0]),
+  check.names = FALSE
+) |>
+  knitr::kable(digits = c(0, 0, 1, 1, 3, 3))
+```
+
+引き上げ幅の大きい州は、もともと税が高く、消費が少なかった。引き上げ幅は州が選んだものなので、たばこへの反発が強い州ほど大きく上げ、同じ1セントにも強く反応した、ということが起こりうる。そうなら、右の図の傾きは効果を大きく見せる。同じ理由で、引き上げが無くても消費の減り方が違ったかもしれず、普通の並行トレンドも確かではない。2年分のデータでは、引き上げ前の推移を確かめられない。
+
+## ブラウザで試す：量の選び方で傾きが偏る
+
+400の単位のうち100は処置を受けず、残りは0から1までの量を受ける。「選択の強さ」を正にすると、量の多い単位ほど、同じ量への効果が大きくなる。「頭打ち」を大きくすると、量を増やしたときの追加の効果が小さくなる。図の青は推定した水準の曲線、オレンジの破線は、処置を受けた全員が量 $d$ を受けたときの本当の平均効果である。普通の並行トレンドは、いつも成り立つように作ってある。
+
+```{ojs}
+//| echo: false
+viewof sel = Inputs.range([-1, 1], {value: 0.8, step: 0.1, label: "選択の強さ"})
+viewof bend = Inputs.range([0, 1], {value: 0.5, step: 0.1, label: "頭打ち"})
+```
+
+```{webr}
+#| autorun: true
+#| fig-width: 7
+#| fig-height: 4
+#| input:
+#|   - sel
+#|   - bend
+set.seed(5)
+D <- c(rep(0, 100), runif(300))                 # 処置の量（最初の100単位は0）
+tr <- D > 0
+effect <- function(d) d - bend * d^2 / 2        # 処置を受けた全体の平均効果
+own <- (1 + sel * (D - mean(D[tr]))) * effect(D)  # 量の多い単位ほど効きやすい（sel > 0）
+dy <- 0.2 + own + rnorm(400, sd = 0.2)          # 結果の変化。0.2 は全員に共通の変化
+
+# 水準：処置を受けた単位と受けない単位の変化の差
+att <- mean(dy[tr]) - mean(dy[!tr])
+# 傾き：処置を受けた単位の中で3次式を当てはめ、微分を平均する
+b <- coef(lm(I(dy - mean(dy[!tr])) ~ D + I(D^2) + I(D^3), subset = tr))
+acrt <- mean(b[2] + 2 * b[3] * D[tr] + 3 * b[4] * D[tr]^2)
+
+cat("水準（ATT）の平均　本当:", round(mean(own[tr]), 3), " 推定:", round(att, 3), "\n")
+cat("傾き（ACRT）の平均　本当:", round(mean(1 - bend * D[tr]), 3), " 推定:", round(acrt, 3), "\n")
+
+x <- seq(0.01, 1, by = 0.01)
+fitted <- b[1] + b[2] * x + b[3] * x^2 + b[4] * x^3
+plot(x, fitted, type = "l", lwd = 2, col = "#2a78d6", xlim = c(0, 1.25),
+     ylim = extendrange(c(0, fitted, effect(x)), f = 0.12), xlab = "処置の量", ylab = "処置なしとの差")
+lines(x, effect(x), lwd = 2, lty = 2, col = "#eb6834")
+abline(h = 0, col = "gray")
+ends <- c(fitted[100], effect(1))
+apart <- max(abs(diff(ends)) / 2, 0.05 * max(ends))  # 線が近いときも文字が重ならないように離す
+text(1, mean(ends) + apart * ifelse(ends[1] > ends[2], 1, -1) * c(1, -1), c("推定", "本当の効果"), pos = 4)
+```
+
+「選択の強さ」を動かしても、水準の平均の推定は本当の値の近くにとどまる。傾きの平均の推定は、正にすると大きすぎ、負にすると小さすぎる値になる。処置前の推移はどちらの場合も同じなので、いくら期間を増やしても、この偏りは処置前のデータからは見えない。
+
+Python（Pyodide）では、処置を受けない単位の割合だけを変えて、TWFE の係数がどう動くかを見る。選択の偏りは無く、本当の傾きの平均はいつも0.5である。
+
+```{pyodide}
+import numpy as np
+
+rng = np.random.default_rng(5)
+n = 5000
+for share in [0, 0.2, 0.5]:  # 処置を受けない単位の割合
+    treated = np.arange(n) >= share * n
+    d = np.where(treated, rng.uniform(0, 1, n), 0)
+    dy = 0.2 + 1.5 * d - d**2 + rng.normal(0, 0.2, n)  # 傾きは 1.5 - 2d
+    twfe = np.polyfit(d, dy, 1)[0]
+    b2, b1, b0 = np.polyfit(d[treated], dy[treated], 2)
+    acrt = (b1 + 2 * b2 * d[treated]).mean()
+    print(f"処置を受けない割合 {share:.0%}: TWFE {twfe:.3f}  ACRT の平均 {acrt:.3f}")
+```
+
+## 落とし穴
+
+- **処置前の推移を調べても、強い並行トレンドは確かめられない。** 処置前に見えるのは処置が無い場合の結果だけで、量ごとの効き方の違いは現れない（Callaway, Goodman-Bacon, and Sant'Anna 2026）。効きやすさが量の選び方と関係しない理由を、制度や文脈から説明する必要がある。
+- **水準が大きいことと、量を増やす効果が大きいことを混同しない。** どの量でも水準の効果が大きく、それでも傾きは0か負ということがありうる。「もっと増やせばもっと効く」と言うには傾きの推定が要る（Callaway, Goodman-Bacon, and Sant'Anna 2026）。
+- **処置を受けない単位がいないと、水準は推定できない。** 量が最も少ない群と比べることはできるが、その差を因果効果と読むには強い並行トレンドが要る（Callaway, Goodman-Bacon, and Sant'Anna 2026）。この例のように7州しかないときも、その7州の動きに結果が左右される。
+- **最初から量が違う処置では、最初の量をそろえて比べる。** 税や価格は、処置の前の期にもすでに単位ごとに違うことが多い。de Chaisemartin et al. (2026) は、最初の量が同じで、その後に量が変わった単位と変わらなかった単位を比べる方法を示す。上の例では最初の税額をそろえていない。1985年の税額を回帰に加えると、傾きの平均は `r sprintf("%.4f", acrt)` から `r sprintf("%.4f", acrt_adj)` になる。
+- **`contdid` は 0.1.3 以降を使う。** それより前の版には、量ごとの曲線が（とくに範囲の端で）ずれ、傾きの標準誤差が小さく出すぎる不具合があった（パッケージの更新履歴による）。
+
+## 参考文献
+
+- Callaway, B., Goodman-Bacon, A., & Sant'Anna, P. H. C. (2026). Difference-in-differences with a continuous treatment. *American Economic Review*, 116(12), 4437–4483.
+- de Chaisemartin, C., D'Haultfœuille, X., Sow, D., Vazquez-Bare, G., & Pasquier, F. (2026). Difference-in-differences estimators for treatments continuously distributed at every period. arXiv:2201.06898.
+- Stock, J. H., & Watson, M. W. (2007). *Introduction to Econometrics* (2nd ed.). Pearson Addison Wesley.
