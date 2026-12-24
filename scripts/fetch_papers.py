@@ -117,8 +117,8 @@ if __name__ == "__main__":
         print(f"::warning::解説を取れなかったので、公開中の解説を使います: {e}")
         notes = {p["doi"]: {"title": p.get("ja"), "note": p.get("note")} for p in get(LIVE)["papers"]}
     for p in data["papers"]:
-        p["ja"] = notes.get(p["doi"], {}).get("title") or ""
-        p["note"] = notes.get(p["doi"], {}).get("note") or ""
+        # 改行を残すと、papers.qmd の ```{=html} の囲みを抜けられる。1行に潰す
+        p["ja"], p["note"] = (" ".join(str(notes.get(p["doi"], {}).get(k) or "").split()) for k in ("title", "note"))
     data["topics"] = [{"name": name, "page": page} for name, page, _ in TOPICS]
     OUT.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{len(data['papers'])} 件、うち解説つき {sum(bool(p['note']) for p in data['papers'])} 件（取得日 {data['fetched']}）")
