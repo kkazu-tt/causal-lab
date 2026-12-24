@@ -4,4 +4,5 @@
 # whoami を実行し、持ち主のメールとメール入りのアカウント名を出す（wrangler 4.151.1 の cli.js で確認、2026-10-22）。
 set -o pipefail
 redact() { sed -E 's/[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}/[メールを伏せた]/g'; }
-npx wrangler "$@" 2> >(redact >&2) | redact
+# npx は node_modules/.bin を先に見るので、別の部品が wrangler や node の名前で割り込める。本体のファイルを直接動かす。
+node "$(dirname "$0")/../node_modules/wrangler/bin/wrangler.js" "$@" 2> >(redact >&2) | redact
