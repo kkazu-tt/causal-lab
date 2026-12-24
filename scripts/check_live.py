@@ -17,7 +17,7 @@ from playwright.sync_api import sync_playwright
 base = sys.argv[1].rstrip("/")
 # ページの一覧はリポジトリの methods/*.qmd から作る（本番を確かめるときは手元に _site が無いため）
 root = pathlib.Path(__file__).resolve().parent.parent
-pages = ["index.html", "papers.html", "environment.html"] + sorted(f"methods/{p.stem}.html" for p in (root / "methods").glob("*.qmd"))
+pages = ["index.html", "glossary.html", "papers.html", "environment.html"] + sorted(f"methods/{p.stem}.html" for p in (root / "methods").glob("*.qmd"))
 if sys.argv[2:]:
     pages = [p for p in pages if pathlib.PurePath(p).stem in sys.argv[2:]]
     if len(pages) != len(sys.argv[2:]):

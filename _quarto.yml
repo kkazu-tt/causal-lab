@@ -6,6 +6,7 @@ project:
   # 手法のページが _results/ に書いた推定値を、最後に index.qmd が読む。
   render:
     - methods/*.qmd
+    - glossary.qmd
     - papers.qmd
     - environment.qmd
     - index.qmd
@@ -55,6 +56,8 @@ website:
           - methods/list-experiment.qmd
           - methods/mrp.qmd
           - methods/predicted-labels.qmd
+      - href: glossary.qmd
+        text: 用語集
       - href: papers.qmd
         text: 新着の論文
       - href: environment.qmd

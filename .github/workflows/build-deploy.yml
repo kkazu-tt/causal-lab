@@ -11,7 +11,8 @@ on:
       - "**.md"
   pull_request:
   schedule:
-    - cron: "0 1 * * 1" # 月曜 10:00 JST
+    # 月曜と火曜の 10:00 JST。月曜に載った新着の論文の解説を、slack-agent が月曜のうちに書き、火曜に取り込む。
+    - cron: "0 1 * * 1,2"
   workflow_dispatch:
 
 permissions:

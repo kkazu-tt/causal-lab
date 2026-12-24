@@ -4,6 +4,9 @@ Crossref（鍵なし）から、過去 DAYS 日に DOI が登録された論文�
 機械の仕分けで、中身は確かめていない。Elsevier・シカゴ大学出版局・Taylor & Francis の雑誌は要旨を登録していないので、題名だけで分ける。
 取れなければ、公開中の updates.json の一覧をそのまま使う（一覧の古さは取得日で分かる）。OpenAlex は、鍵が無いと
 同じ IP の全員で1日の枠を分け合うので（2026-12-24 に応答で確認）、Actions からは使わない。
+
+日本語の題名（ja）と解説（note）は、非公開の slack-agent の受付役が AI に書かせて NOTES に置いたものを添える。
+新しい論文の解説は、この一覧を受付役が読んでから書くので、載るのは次の作り直し（火曜）から。
 """
 
 import datetime
@@ -17,6 +20,7 @@ import urllib.request
 
 DAYS = 90
 LIVE = "https://causal-lab.kkazu.workers.dev/updates.json"
+NOTES = "https://slack-agent.kkazu.workers.dev/causal-lab-notes.json"
 OUT = pathlib.Path(__file__).resolve().parent.parent / "_papers.json"
 UA = {"User-Agent": "causal-lab (weekly build, stdlib urllib)"}
 
@@ -107,6 +111,14 @@ if __name__ == "__main__":
         print(f"::warning::新着の論文を取れなかったので、公開中の一覧を使います: {e}")
         live = get(LIVE)
         data = {"fetched": live["fetched"], "papers": live["papers"]}
+    try:
+        notes = get(NOTES)
+    except (OSError, ValueError) as e:
+        print(f"::warning::解説を取れなかったので、公開中の解説を使います: {e}")
+        notes = {p["doi"]: {"title": p.get("ja"), "note": p.get("note")} for p in get(LIVE)["papers"]}
+    for p in data["papers"]:
+        p["ja"] = notes.get(p["doi"], {}).get("title") or ""
+        p["note"] = notes.get(p["doi"], {}).get("note") or ""
     data["topics"] = [{"name": name, "page": page} for name, page, _ in TOPICS]
     OUT.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"{len(data['papers'])} 件（取得日 {data['fetched']}）")
+    print(f"{len(data['papers'])} 件、うち解説つき {sum(bool(p['note']) for p in data['papers'])} 件（取得日 {data['fetched']}）")

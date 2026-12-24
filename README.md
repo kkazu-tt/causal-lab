@@ -36,6 +36,6 @@ https://causal-lab.kkazu.workers.dev
 
 | いつ | 何を |
 |---|---|
-| main への push、毎週月曜 | 最新の R・Python・パッケージ・Quarto・quarto-live で作り直し、推定値とブラウザの中の例を確かめ、通れば Cloudflare Workers に公開して本番でも確かめる |
-| 作り直しのあと | 手法か新着の論文が増えていれば、非公開の slack-agent が Slack に知らせる（サイトの `updates.json` を毎時読む） |
+| main への push、毎週月曜と火曜 | 最新の R・Python・パッケージ・Quarto・quarto-live で作り直し、推定値とブラウザの中の例を確かめ、通れば Cloudflare Workers に公開して本番でも確かめる |
+| 作り直しのあと | 手法か新着の論文が増えていれば、非公開の slack-agent が、新しい論文の日本語の題名と解説を AI で書き、Slack に知らせる（サイトの `updates.json` を毎時読む）。解説は火曜の作り直しでサイトに載る |
 | 失敗したとき | 公開は前の版のまま（本番の確認に落ちたら前の版に戻す）。Issue が立つ |

@@ -153,6 +153,10 @@ h1, h2, h3, .navbar-brand {
   overflow-wrap: anywhere; /* 長いデータ名（パッケージ::データ）をカードの中で折り返す */
 }
 
+.method-card .plain {
+  display: block;
+}
+
 .method-card .estimate {
   font-weight: 700;
 }
@@ -161,4 +165,9 @@ h1, h2, h3, .navbar-brand {
   margin-top: auto;
   font-weight: 700;
   color: var(--color-text-link);
+}
+
+/* 新着の論文 */
+.papers li {
+  margin-bottom: 1rem;
 }

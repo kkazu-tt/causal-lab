@@ -1,6 +1,6 @@
 ---
 title: "新着の論文"
-subtitle: "主要誌に最近載った論文から、このサイトの手法を使う・論じるものを毎週集める"
+subtitle: "政治学と経済学の主要誌に最近載った論文を、毎週集めて日本語で紹介する"
 ---
 
 ```{r}
@@ -11,9 +11,13 @@ esc <- htmltools::htmlEscape
 feed$topics <- feed$topics[order(-table(factor(feed$papers$topic, feed$topics$name))), ]
 ```
 
-計量政治・計量経済の主要17誌に、直近90日で載った論文のうち、題名か要旨に手法の名前が出てくるものを、機械で手法ごとに分けた一覧である。いまは `r nrow(feed$papers)` 本ある（取得日 `r feed$fetched`）。サイトを作り直すたびに取り直す。
+政治学と経済学の主要17誌に、直近90日で載った論文のうち、このサイトの手法に関わるものを集めた。いまは `r nrow(feed$papers)` 本ある（取得日 `r feed$fetched`）。題名を押すと論文のページが開く。
 
-言葉が当たったかだけで分けているので、手法を主に論じる論文も、使っているだけの論文も入る。要旨が公開されていない雑誌（*Journal of Politics*、*Journal of Political Economy*、*Journal of Econometrics*、*Journal of Business & Economic Statistics*）は題名だけで分けるので、漏れやすい。内容の要約や評価ではない。
+::: {.callout-note}
+日本語の題名と解説は、論文の題名と要旨をもとに AI が書いたもので、本文は読んでいない。誤りがありうるので、引用や判断に使うときは原文を確かめてほしい。解説が無いのは、要旨が公開されていない論文か、載ったばかりの論文である。
+:::
+
+手法ごとの分類は、題名か要旨に手法の名前が出てくるかを機械で調べた結果である。手法を主に論じる論文も、使っているだけの論文も入る。要旨が公開されていない雑誌（*Journal of Politics*、*Journal of Political Economy*、*Journal of Econometrics*、*Journal of Business & Economic Statistics*）は題名だけで分けるので、漏れやすい。
 
 ```{r}
 #| output: asis
@@ -21,10 +25,12 @@ feed$topics <- feed$topics[order(-table(factor(feed$papers$topic, feed$topics$na
 for (i in seq_len(nrow(feed$topics))) {
   p <- feed$papers[feed$papers$topic == feed$topics$name[i], ]
   if (!nrow(p)) next
-  cat(sprintf("\n## %s\n\n[この手法のページを開く](methods/%s.qmd)\n\n```{=html}\n<ul>\n", feed$topics$name[i], feed$topics$page[i]))
+  cat(sprintf("\n## %s\n\n[この手法のページを開く](methods/%s.qmd)\n\n```{=html}\n<ul class=\"papers\">\n", feed$topics$name[i], feed$topics$page[i]))
   cat(sprintf(
-    '<li><a href="https://doi.org/%s">%s</a><br>%s、%s</li>\n',
-    esc(p$doi, attribute = TRUE), esc(p$title), esc(p$journal), p$date
+    '<li><a href="https://doi.org/%s">%s</a>%s<br><small>%s%s、%s</small></li>\n',
+    esc(p$doi, attribute = TRUE), esc(ifelse(p$ja == "", p$title, p$ja)),
+    ifelse(p$note == "", "", paste0("<br>", esc(p$note))),
+    ifelse(p$ja == "", "", paste0("<span lang=\"en\">", esc(p$title), "</span>。")), esc(p$journal), p$date
   ), sep = "")
   cat("</ul>\n```\n")
 }
