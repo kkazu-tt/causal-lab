@@ -43,11 +43,11 @@ card <- function(r) {
     ""
   }
   sprintf(
-    '<a class="method-card" href="%s"><h3>%s</h3><p>%s<span>%s</span></p><p class="estimate">%s<span>%s %s%s<br>%s</span></p><p>%s<span>%s</span></p>%s<span class="go">ページを開く %s</span></a>',
+    '<div class="method-card"><h3 class="no-anchor"><a class="card-link" href="%s">%s</a></h3><p>%s<span>%s</span></p><p class="estimate">%s<span>%s %s%s<br>%s</span></p><p>%s<span>%s</span></p>%s<span class="go">ページを開く %s</span></div>',
     esc(r$page), esc(r$method), icon_question, esc(r$question),
     icon_estimate, esc(r$estimand), num(r$estimate), interval, esc(r$estimator),
     icon_data, esc(r$data),
-    if (is.null(r$recent)) "" else sprintf("<p>%s<span>もとにした最近の論文: %s</span></p>", icon_recent, esc(r$recent)),
+    if (is.null(r$recent)) "" else sprintf('<p>%s<span>もとにした最近の論文: <a href="%s">%s</a></span></p>', icon_recent, esc(r$recent_url), esc(r$recent)),
     icon_go
   )
 }

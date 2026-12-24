@@ -30,9 +30,9 @@ library(estimatr)
 
 ## 最近の論文で変わったこと
 
-- **尋ね方を変えると、結論が変わる例が出た。** Becker (2026) は、米国の白人3,496人に、近所の住宅建設への賛否を尋ねた。入居する家族の人種を無作為に変える要因実験では、黒人の家族を示しても反対は増えず、賛成が4.1ポイント（標準誤差1.7）増えた。同じ人たちへのリスト実験では、「白人でない人が近所に越してくること」を心配する人が18.5%（標準誤差6.0）と推定された。Becker は、食い違いの理由を2つ挙げる。1つは、要因実験では差別的と見られないように答えた人がいたことである（決め手になる証拠はないと断っている）。もう1つは、2つの方法は推定するものが違うことである。要因実験が測るのは、賛成と反対に動く人が打ち消し合ったあとの正味の効果で、リスト実験が測るのは、その心配を持つ人の割合である。要因実験で効果が出なくても、偏見を持つ人がいないとは言えない。
-- **直接の質問の答えを、捨てずに事前情報として使う。** リスト実験は推定のぶれが大きい。Lu and Traunmüller (2026) は、同じことを直接尋ねた答えなどを事前分布にするベイズ推定を示した。ニカラグアの票の買収の例では、直接の質問2つの答えを事前分布にすると、割合の推定の分散が82%減った。直接の答えには偏りがあるので、2つの推定の食い違いが大きいほど事前分布を広げる方法（conjugate-distance prior）も、標本調査の研究から取り入れた。
-- **リスト実験を使うかどうかを、先に見積もる。** Blair, Coppock, and Moor (2020) は過去30年のリスト実験をまとめ、直接の質問の偏りは多くの題材で10ポイントより小さいとした。1,000人の調査なら、偏りが5.5ポイントを超えないかぎり、直接の質問のほうが真の値に近い（平均二乗誤差で比べた場合）。
+- **尋ね方を変えると、結論が変わる例が出た。** [Becker (2026)](https://doi.org/10.1017/psrm.2026.10131) は、米国の白人3,496人に、近所の住宅建設への賛否を尋ねた。入居する家族の人種を無作為に変える要因実験では、黒人の家族を示しても反対は増えず、賛成が4.1ポイント（標準誤差1.7）増えた。同じ人たちへのリスト実験では、「白人でない人が近所に越してくること」を心配する人が18.5%（標準誤差6.0）と推定された。Becker は、食い違いの理由を2つ挙げる。1つは、要因実験では差別的と見られないように答えた人がいたことである（決め手になる証拠はないと断っている）。もう1つは、2つの方法は推定するものが違うことである。要因実験が測るのは、賛成と反対に動く人が打ち消し合ったあとの正味の効果で、リスト実験が測るのは、その心配を持つ人の割合である。要因実験で効果が出なくても、偏見を持つ人がいないとは言えない。
+- **直接の質問の答えを、捨てずに事前情報として使う。** リスト実験は推定のぶれが大きい。[Lu and Traunmüller (2026)](https://doi.org/10.1017/psrm.2025.10084) は、同じことを直接尋ねた答えなどを事前分布にするベイズ推定を示した。ニカラグアの票の買収の例では、直接の質問2つの答えを事前分布にすると、割合の推定の分散が82%減った。直接の答えには偏りがあるので、2つの推定の食い違いが大きいほど事前分布を広げる方法（conjugate-distance prior）も、標本調査の研究から取り入れた。
+- **リスト実験を使うかどうかを、先に見積もる。** [Blair, Coppock, and Moor (2020)](https://doi.org/10.1017/s0003055420000374) は過去30年のリスト実験をまとめ、直接の質問の偏りは多くの題材で10ポイントより小さいとした。1,000人の調査なら、偏りが5.5ポイントを超えないかぎり、直接の質問のほうが真の値に近い（平均二乗誤差で比べた場合）。
 
 ## 実データの例：1991年の人種と政治の調査
 
@@ -109,6 +109,7 @@ record(
   se = est_se,
   estimator = "平均の差（estimatr）",
   recent = "Becker (2026, PSRM)",
+  recent_url = "https://doi.org/10.1017/psrm.2026.10131",
   estimate_python = reticulate::py$dim_affirm_py$params[["treat"]],
   se_python = reticulate::py$dim_affirm_py$bse[["treat"]],
   race = race_est,
@@ -295,19 +296,19 @@ for name, control_items in [("ふつうの設計", 3), ("プラセボ項目を�
 
 ## 落とし穴
 
-- **設計効果の検定に通っても、仮定が正しい証拠にはならない。** 検出力が足りないことも、逆向きの設計効果が打ち消し合うこともある（Blair and Imai 2012）。
-- **項目を数える手間が、別の誤りを生む。** Kuhn and Vivyan (2022) は、ニュージーランドとロンドンで、実際に投票したかを記録で確かめられる人にリスト実験を行った。どちらでも、回答全体の正確さは直接の質問のほうが高かった。項目を数えるときの誤りが、設計効果の検定のような通常の検査では見つからなかった。Riambau and Ostwald (2021) は、対照群にプラセボ項目を足してリストの長さをそろえることを勧める。
+- **設計効果の検定に通っても、仮定が正しい証拠にはならない。** 検出力が足りないことも、逆向きの設計効果が打ち消し合うこともある（[Blair and Imai 2012](https://doi.org/10.1093/pan/mpr048)）。
+- **項目を数える手間が、別の誤りを生む。** [Kuhn and Vivyan (2022)](https://doi.org/10.1017/pan.2021.10) は、ニュージーランドとロンドンで、実際に投票したかを記録で確かめられる人にリスト実験を行った。どちらでも、回答全体の正確さは直接の質問のほうが高かった。項目を数えるときの誤りが、設計効果の検定のような通常の検査では見つからなかった。[Riambau and Ostwald (2021)](https://doi.org/10.1017/psrm.2020.18) は、対照群にプラセボ項目を足してリストの長さをそろえることを勧める。
 - **対照の項目は、全部に当てはまる人も、1つも当てはまらない人も少なくなるように選ぶ。** 互いに負の相関を持つ項目を混ぜる（Blair and Imai 2012）。上の1991年の対照の項目は、この点で望ましくない。
-- **群どうしの比較には、とても大きな標本が要る。** 2,000人の調査で2つの群の差を8割の確率で見つけるには、差が20ポイントを超える必要がある（Blair, Coppock, and Moor 2020）。
-- **最尤法は、少しの回答の誤りに弱い。** 0 や J + 1 と答えた少数の人の情報に頼るので、平均の差より崩れやすい（Ahlquist 2018）。平均の差と食い違わないかを必ず見る。
+- **群どうしの比較には、とても大きな標本が要る。** 2,000人の調査で2つの群の差を8割の確率で見つけるには、差が20ポイントを超える必要がある（[Blair, Coppock, and Moor 2020](https://doi.org/10.1017/s0003055420000374)）。
+- **最尤法は、少しの回答の誤りに弱い。** 0 や J + 1 と答えた少数の人の情報に頼るので、平均の差より崩れやすい（[Ahlquist 2018](https://doi.org/10.1017/pan.2017.31)）。平均の差と食い違わないかを必ず見る。
 
 ## 参考文献
 
-- Ahlquist, J. S. (2018). List experiment design, non-strategic respondent error, and item count technique estimators. *Political Analysis*, 26(1), 34–53.
-- Becker, C. (2026). "We need the right kind of people in this neighborhood": Racial motivation in opposition to new housing construction. *Political Science Research and Methods*. Advance online publication. https://doi.org/10.1017/psrm.2026.10131
-- Blair, G., Coppock, A., & Moor, M. (2020). When to worry about sensitivity bias: A social reference theory and evidence from 30 years of list experiments. *American Political Science Review*, 114(4), 1297–1315.
-- Blair, G., & Imai, K. (2012). Statistical analysis of list experiments. *Political Analysis*, 20(1), 47–77.
-- Imai, K. (2011). Multivariate regression analysis for the item count technique. *Journal of the American Statistical Association*, 106(494), 407–416.
-- Kuhn, P. M., & Vivyan, N. (2022). The misreporting trade-off between list experiments and direct questions in practice: Partition validation evidence from two countries. *Political Analysis*, 30(3), 381–402.
-- Lu, X., & Traunmüller, R. (2026). Improving studies of sensitive topics using prior evidence: An informative Bayesian approach for list experiments. *Political Science Research and Methods*. Advance online publication. https://doi.org/10.1017/psrm.2025.10084
-- Riambau, G., & Ostwald, K. (2021). Placebo statements in list experiments: Evidence from a face-to-face survey in Singapore. *Political Science Research and Methods*, 9(1), 172–179.
+- Ahlquist, J. S. (2018). [List experiment design, non-strategic respondent error, and item count technique estimators](https://doi.org/10.1017/pan.2017.31). *Political Analysis*, 26(1), 34–53.
+- Becker, C. (2026). ["We need the right kind of people in this neighborhood": Racial motivation in opposition to new housing construction](https://doi.org/10.1017/psrm.2026.10131). *Political Science Research and Methods*. Advance online publication.
+- Blair, G., Coppock, A., & Moor, M. (2020). [When to worry about sensitivity bias: A social reference theory and evidence from 30 years of list experiments](https://doi.org/10.1017/s0003055420000374). *American Political Science Review*, 114(4), 1297–1315.
+- Blair, G., & Imai, K. (2012). [Statistical analysis of list experiments](https://doi.org/10.1093/pan/mpr048). *Political Analysis*, 20(1), 47–77.
+- Imai, K. (2011). [Multivariate regression analysis for the item count technique](https://doi.org/10.1198/jasa.2011.ap10415). *Journal of the American Statistical Association*, 106(494), 407–416.
+- Kuhn, P. M., & Vivyan, N. (2022). [The misreporting trade-off between list experiments and direct questions in practice: Partition validation evidence from two countries](https://doi.org/10.1017/pan.2021.10). *Political Analysis*, 30(3), 381–402.
+- Lu, X., & Traunmüller, R. (2026). [Improving studies of sensitive topics using prior evidence: An informative Bayesian approach for list experiments](https://doi.org/10.1017/psrm.2025.10084). *Political Science Research and Methods*. Advance online publication.
+- Riambau, G., & Ostwald, K. (2021). [Placebo statements in list experiments: Evidence from a face-to-face survey in Singapore](https://doi.org/10.1017/psrm.2020.18). *Political Science Research and Methods*, 9(1), 172–179.

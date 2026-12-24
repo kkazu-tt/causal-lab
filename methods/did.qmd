@@ -205,20 +205,20 @@ print(f"本当の効果: {effect}  DID の推定値: {est:.3f}  偏り: {est - e
 
 ## 落とし穴
 
-- **処置前の係数が0に近くても、並行トレンドの証明にはならない。** 検出力が低いと崩れを見逃し、事前の検定を通ったものだけを報告すると推定値が偏る（Roth 2022）。崩れの大きさを仮定して結論が保てるかを見る感度分析がある（Rambachan and Roth 2023、R の `HonestDiD`）。
-- **標準誤差は、処置が割り当てられた単位でクラスターする。** 年ごとの相関を無視すると、標準誤差が小さく出すぎる（Bertrand, Duflo, and Mullainathan 2004）。どの単位でクラスターするかは、処置の割り当てと標本の抜き出し方で決まる（Abadie, Athey, Imbens, and Wooldridge 2023）。この例では州で、郡でクラスターすると上のとおり小さく出る。
-- **並行トレンドは結果の測り方に依存する。** 対数で成り立てば水準では成り立たないのが普通で、どちらの尺度で仮定するかを先に決める（Roth and Sant'Anna 2023）。
+- **処置前の係数が0に近くても、並行トレンドの証明にはならない。** 検出力が低いと崩れを見逃し、事前の検定を通ったものだけを報告すると推定値が偏る（[Roth 2022](https://doi.org/10.1257/aeri.20210236)）。崩れの大きさを仮定して結論が保てるかを見る感度分析がある（[Rambachan and Roth 2023](https://doi.org/10.1093/restud/rdad018)、R の `HonestDiD`）。
+- **標準誤差は、処置が割り当てられた単位でクラスターする。** 年ごとの相関を無視すると、標準誤差が小さく出すぎる（[Bertrand, Duflo, and Mullainathan 2004](https://doi.org/10.1162/003355304772839588)）。どの単位でクラスターするかは、処置の割り当てと標本の抜き出し方で決まる（[Abadie, Athey, Imbens, and Wooldridge 2023](https://doi.org/10.1093/qje/qjac038)）。この例では州で、郡でクラスターすると上のとおり小さく出る。
+- **並行トレンドは結果の測り方に依存する。** 対数で成り立てば水準では成り立たないのが普通で、どちらの尺度で仮定するかを先に決める（[Roth and Sant'Anna 2023](https://doi.org/10.3982/ecta19402)）。
 
 最近の論文をもとにした続き：[段階的に始まる処置の DID](did-staggered.qmd)、[処置の強さが連続な DID](did-continuous.qmd)、[反事実を予測するパネルの推定](panel-counterfactual.qmd)。
 
 ## 参考文献
 
-- Abadie, A., Athey, S., Imbens, G. W., & Wooldridge, J. M. (2023). When should you adjust standard errors for clustering? *Quarterly Journal of Economics*, 138(1), 1–35.
-- Bertrand, M., Duflo, E., & Mullainathan, S. (2004). How much should we trust differences-in-differences estimates? *Quarterly Journal of Economics*, 119(1), 249–275.
-- Callaway, B., & Sant'Anna, P. H. C. (2021). Difference-in-differences with multiple time periods. *Journal of Econometrics*, 225(2), 200–230.
-- Cameron, A. C., Gelbach, J. B., & Miller, D. L. (2008). Bootstrap-based improvements for inference with clustered errors. *Review of Economics and Statistics*, 90(3), 414–427.
-- de Chaisemartin, C., & D'Haultfœuille, X. (2020). Two-way fixed effects estimators with heterogeneous treatment effects. *American Economic Review*, 110(9), 2964–2996.
-- Goodman-Bacon, A. (2021). Difference-in-differences with variation in treatment timing. *Journal of Econometrics*, 225(2), 254–277.
-- Rambachan, A., & Roth, J. (2023). A more credible approach to parallel trends. *Review of Economic Studies*, 90(5), 2555–2591.
-- Roth, J. (2022). Pretest with caution: Event-study estimates after testing for parallel trends. *American Economic Review: Insights*, 4(3), 305–322.
-- Roth, J., & Sant'Anna, P. H. C. (2023). When is parallel trends sensitive to functional form? *Econometrica*, 91(2), 737–747.
+- Abadie, A., Athey, S., Imbens, G. W., & Wooldridge, J. M. (2023). [When should you adjust standard errors for clustering?](https://doi.org/10.1093/qje/qjac038) *Quarterly Journal of Economics*, 138(1), 1–35.
+- Bertrand, M., Duflo, E., & Mullainathan, S. (2004). [How much should we trust differences-in-differences estimates?](https://doi.org/10.1162/003355304772839588) *Quarterly Journal of Economics*, 119(1), 249–275.
+- Callaway, B., & Sant'Anna, P. H. C. (2021). [Difference-in-differences with multiple time periods](https://doi.org/10.1016/j.jeconom.2020.12.001). *Journal of Econometrics*, 225(2), 200–230.
+- Cameron, A. C., Gelbach, J. B., & Miller, D. L. (2008). [Bootstrap-based improvements for inference with clustered errors](https://doi.org/10.1162/rest.90.3.414). *Review of Economics and Statistics*, 90(3), 414–427.
+- de Chaisemartin, C., & D'Haultfœuille, X. (2020). [Two-way fixed effects estimators with heterogeneous treatment effects](https://doi.org/10.1257/aer.20181169). *American Economic Review*, 110(9), 2964–2996.
+- Goodman-Bacon, A. (2021). [Difference-in-differences with variation in treatment timing](https://doi.org/10.1016/j.jeconom.2021.03.014). *Journal of Econometrics*, 225(2), 254–277.
+- Rambachan, A., & Roth, J. (2023). [A more credible approach to parallel trends](https://doi.org/10.1093/restud/rdad018). *Review of Economic Studies*, 90(5), 2555–2591.
+- Roth, J. (2022). [Pretest with caution: Event-study estimates after testing for parallel trends](https://doi.org/10.1257/aeri.20210236). *American Economic Review: Insights*, 4(3), 305–322.
+- Roth, J., & Sant'Anna, P. H. C. (2023). [When is parallel trends sensitive to functional form?](https://doi.org/10.3982/ecta19402) *Econometrica*, 91(2), 737–747.

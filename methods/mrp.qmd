@@ -36,8 +36,8 @@ Lax and Phillips (2009) は、1,400人ほどの全国調査でも、MRP なら�
 
 ## 最近の論文で変わったこと
 
-- **地域の変数に、ほかの争点への態度を足す。** Murphy (2026) は、MRP が頼ってきた人口や所得のような変数は、多くの争点で意見との関係が弱いと指摘する。そこで、別の大規模な調査で測った「関連する争点への地域ごとの賛成率」を地域の変数に加え、変数が多いので、役に立たない変数の係数を0に縮めるラッソ（lasso）を使う（Lasso MRP+i）。米国の調査で確かめると、州の下院の選挙区を5,000人から推定したとき、大きな調査で測った目標値との相関は、足さない場合の0.4強から0.62に上がった（争点49個を45万人の調査で測った、最もよい条件）。争点への態度と目標値を同じ調査から作った検証なので、実際より良く出ているおそれがあると、著者も断っている。
-- **答えの分かっている量で較正する。** Marble and Clinton (2027) は、選挙結果のように正解が分かる項目と、知りたい争点を同時にモデルにする。選挙結果での外れ方と、2つの項目の地域差の相関から、争点の推定も動かす。2022年のミシガン州の調査では、人工妊娠中絶の権利についての住民投票の郡ごとの誤差（平均絶対誤差）が、知事選の結果で較正すると7.0ポイントから2.8ポイントに減った。
+- **地域の変数に、ほかの争点への態度を足す。** [Murphy (2026)](https://doi.org/10.1017/pan.2026.10076) は、MRP が頼ってきた人口や所得のような変数は、多くの争点で意見との関係が弱いと指摘する。そこで、別の大規模な調査で測った「関連する争点への地域ごとの賛成率」を地域の変数に加え、変数が多いので、役に立たない変数の係数を0に縮めるラッソ（lasso）を使う（Lasso MRP+i）。米国の調査で確かめると、州の下院の選挙区を5,000人から推定したとき、大きな調査で測った目標値との相関は、足さない場合の0.4強から0.62に上がった（争点49個を45万人の調査で測った、最もよい条件）。争点への態度と目標値を同じ調査から作った検証なので、実際より良く出ているおそれがあると、著者も断っている。
+- **答えの分かっている量で較正する。** [Marble and Clinton (2027)](https://doi.org/10.1017/pan.2026.10044) は、選挙結果のように正解が分かる項目と、知りたい争点を同時にモデルにする。選挙結果での外れ方と、2つの項目の地域差の相関から、争点の推定も動かす。2022年のミシガン州の調査では、人工妊娠中絶の権利についての住民投票の郡ごとの誤差（平均絶対誤差）が、知事選の結果で較正すると7.0ポイントから2.8ポイントに減った。
 - **うまくいくかを、正解が無くても見積もる。** Murphy (2026) は、2つの指標から MRP の出来を見積もれることを示した。民主党支持者と共和党支持者の賛成率の差は、目標値との相関を見積もるのに役立つ。予測の外れ方を表す Brier スコアは、誤差の大きさを見積もるのに役立つ。どちらも、手元の調査とモデルだけから計算できる。
 
 ## 実データの代わりの例：100の選挙区の賛成率
@@ -138,6 +138,7 @@ record(
   se = NA, # 誤差の大きさなので標準誤差は付けない
   estimator = "争点への態度を足した MRP（lme4）",
   recent = "Murphy (2026, Political Analysis)",
+  recent_url = "https://doi.org/10.1017/pan.2026.10076",
   estimate_python = reticulate::py$mae_py[["mrp_b"]],
   mrp = mae_all[["mrp"]],
   mrp_python = reticulate::py$mae_py[["mrp"]],
@@ -262,16 +263,16 @@ print(f"較正の前: {mae(estimate):.1f} ポイント  較正の後: {mae(calib
 
 ## 落とし穴
 
-- **MRP はいつもうまくいくわけではない。** Buttice and Highton (2013) は、全国調査くらいの標本での成績が争点によって大きく違うことを示した。相関は0.09から0.91まで散らばり、中央値は0.56だった（Murphy 2026 のまとめによる）。地域の変数が意見をよく予測するかが鍵になる。
+- **MRP はいつもうまくいくわけではない。** [Buttice and Highton (2013)](https://doi.org/10.1093/pan/mpt017) は、全国調査くらいの標本での成績が争点によって大きく違うことを示した。相関は0.09から0.91まで散らばり、中央値は0.56だった（[Murphy 2026](https://doi.org/10.1017/pan.2026.10076) のまとめによる）。地域の変数が意見をよく予測するかが鍵になる。
 - **争点への態度は、大きな調査で測り、標的の争点と関係のあるものを選ぶ。** 本体の調査が1,000人で、争点への態度を測る調査が6万人のときは、足してもうまくいかなかった（Murphy 2026）。6万人は、米国の下院の選挙区（436区）で割ると1区あたり140人ほどで、上の例の600人よりずっと少ない。
-- **人口の表が、知りたい集団と合っているかを確かめる。** 投票した人の意見を知りたいのに、18歳以上の全員の人口で重み付けすると、誤差が出る（Marble and Clinton 2027）。
+- **人口の表が、知りたい集団と合っているかを確かめる。** 投票した人の意見を知りたいのに、18歳以上の全員の人口で重み付けすると、誤差が出る（[Marble and Clinton 2027](https://doi.org/10.1017/pan.2026.10044)）。
 - **属性で説明できない無回答の偏りは、MRP では消えない。** 同じ年齢・学歴・地域でも、特定の政党の支持者が答えにくければ、推定はずれたままである。較正はこれを減らすが、上の仮定に頼る（Marble and Clinton 2027）。
 - **1つの地域の値を、そのまま信じない。** 全体では偏りがなくても、個々の地域では大きく外れうる（Marble and Clinton 2027）。上の推定には誤差の幅を付けていない（`glmer` の予測から出せるのは、セルごとの標準誤差までである）。選挙区ごとの区間が要るなら、`brms` などでベイズ推定し、事後分布から引いた値の組ごとに事後層化する。
 
 ## 参考文献
 
-- Buttice, M. K., & Highton, B. (2013). How does multilevel regression and poststratification perform with conventional national surveys? *Political Analysis*, 21(4), 449–467.
-- Lax, J. R., & Phillips, J. H. (2009). How should we estimate public opinion in the states? *American Journal of Political Science*, 53(1), 107–121.
-- Marble, W., & Clinton, J. D. (2027). Improving small-area estimates of public opinion by calibrating to known population quantities. *Political Analysis*, 35(1), 82–95.
-- Murphy, J. (2026). Using issue attitudes as group-level predictors to measure opinion in districts and cities with small surveys. *Political Analysis*. Advance online publication. https://doi.org/10.1017/pan.2026.10076
-- Park, D. K., Gelman, A., & Bafumi, J. (2004). Bayesian multilevel estimation with poststratification: State-level estimates from national polls. *Political Analysis*, 12(4), 375–385.
+- Buttice, M. K., & Highton, B. (2013). [How does multilevel regression and poststratification perform with conventional national surveys?](https://doi.org/10.1093/pan/mpt017) *Political Analysis*, 21(4), 449–467.
+- Lax, J. R., & Phillips, J. H. (2009). [How should we estimate public opinion in the states?](https://doi.org/10.1111/j.1540-5907.2008.00360.x) *American Journal of Political Science*, 53(1), 107–121.
+- Marble, W., & Clinton, J. D. (2027). [Improving small-area estimates of public opinion by calibrating to known population quantities](https://doi.org/10.1017/pan.2026.10044). *Political Analysis*, 35(1), 82–95.
+- Murphy, J. (2026). [Using issue attitudes as group-level predictors to measure opinion in districts and cities with small surveys](https://doi.org/10.1017/pan.2026.10076). *Political Analysis*. Advance online publication.
+- Park, D. K., Gelman, A., & Bafumi, J. (2004). [Bayesian multilevel estimation with poststratification: State-level estimates from national polls](https://doi.org/10.1093/pan/mph024). *Political Analysis*, 12(4), 375–385.

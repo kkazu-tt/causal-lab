@@ -178,18 +178,18 @@ print(f"帯域 {h}: 推定値 {est:.2f}（本当の効果 {tau}）、使った�
 
 ## 落とし穴
 
-- **割当変数が操作されていると、閾値の両側を比べられない。** 閾値のすぐ上に観測が集まっていれば疑う。密度の跳びの検定がある（McCrary 2008; Cattaneo, Jansson, and Ma 2020、R の `rddensity`）。
-- **全域に高次の多項式を当てはめない。** 閾値から遠い観測に大きな重みがかかり、推定値がぶれ、信頼区間の被覆率も悪くなる（Gelman and Imbens 2019）。局所線形か局所2次にする。
-- **MSE 最適の帯域で、通常の信頼区間を使わない。** その帯域では偏りが残るので、通常の区間は狭すぎる。偏りを補正し、その不確実さも含めた頑健な信頼区間を使う（Calonico, Cattaneo, and Titiunik 2014）。
+- **割当変数が操作されていると、閾値の両側を比べられない。** 閾値のすぐ上に観測が集まっていれば疑う。密度の跳びの検定がある（[McCrary 2008](https://doi.org/10.1016/j.jeconom.2007.05.005); [Cattaneo, Jansson, and Ma 2020](https://doi.org/10.1080/01621459.2019.1635480)、R の `rddensity`）。
+- **全域に高次の多項式を当てはめない。** 閾値から遠い観測に大きな重みがかかり、推定値がぶれ、信頼区間の被覆率も悪くなる（[Gelman and Imbens 2019](https://doi.org/10.1080/07350015.2017.1366909)）。局所線形か局所2次にする。
+- **MSE 最適の帯域で、通常の信頼区間を使わない。** その帯域では偏りが残るので、通常の区間は狭すぎる。偏りを補正し、その不確実さも含めた頑健な信頼区間を使う（[Calonico, Cattaneo, and Titiunik 2014](https://doi.org/10.3982/ecta11757)）。
 - **推定値は閾値での局所的な効果である。** この例なら接戦の選挙についての効果で、大差の選挙にそのまま当てはまるとは言えない。
 
 最近の論文をもとにした続き：[境界の RD](rd-boundary.qmd)。
 
 ## 参考文献
 
-- Calonico, S., Cattaneo, M. D., & Titiunik, R. (2014). Robust nonparametric confidence intervals for regression-discontinuity designs. *Econometrica*, 82(6), 2295–2326.
-- Cattaneo, M. D., Frandsen, B. R., & Titiunik, R. (2015). Randomization inference in the regression discontinuity design: An application to party advantages in the U.S. Senate. *Journal of Causal Inference*, 3(1), 1–24.
-- Cattaneo, M. D., Jansson, M., & Ma, X. (2020). Simple local polynomial density estimators. *Journal of the American Statistical Association*, 115(531), 1449–1455.
-- Gelman, A., & Imbens, G. (2019). Why high-order polynomials should not be used in regression discontinuity designs. *Journal of Business & Economic Statistics*, 37(3), 447–456.
-- Lee, D. S. (2008). Randomized experiments from non-random selection in U.S. House elections. *Journal of Econometrics*, 142(2), 675–697.
-- McCrary, J. (2008). Manipulation of the running variable in the regression discontinuity design: A density test. *Journal of Econometrics*, 142(2), 698–714.
+- Calonico, S., Cattaneo, M. D., & Titiunik, R. (2014). [Robust nonparametric confidence intervals for regression-discontinuity designs](https://doi.org/10.3982/ecta11757). *Econometrica*, 82(6), 2295–2326.
+- Cattaneo, M. D., Frandsen, B. R., & Titiunik, R. (2015). [Randomization inference in the regression discontinuity design: An application to party advantages in the U.S. Senate](https://doi.org/10.1515/jci-2013-0010). *Journal of Causal Inference*, 3(1), 1–24.
+- Cattaneo, M. D., Jansson, M., & Ma, X. (2020). [Simple local polynomial density estimators](https://doi.org/10.1080/01621459.2019.1635480). *Journal of the American Statistical Association*, 115(531), 1449–1455.
+- Gelman, A., & Imbens, G. (2019). [Why high-order polynomials should not be used in regression discontinuity designs](https://doi.org/10.1080/07350015.2017.1366909). *Journal of Business & Economic Statistics*, 37(3), 447–456.
+- Lee, D. S. (2008). [Randomized experiments from non-random selection in U.S. House elections](https://doi.org/10.1016/j.jeconom.2007.05.004). *Journal of Econometrics*, 142(2), 675–697.
+- McCrary, J. (2008). [Manipulation of the running variable in the regression discontinuity design: A density test](https://doi.org/10.1016/j.jeconom.2007.05.005). *Journal of Econometrics*, 142(2), 698–714.

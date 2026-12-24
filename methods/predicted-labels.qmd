@@ -39,10 +39,10 @@ DSL は、各文書の結果を次の「擬似的な結果」に置き換えて�
 
 ## 最近の論文で変わったこと
 
-- **正解率が高くても、予測をそのまま使わない。** Egami et al. (2023) のシミュレーションでは、正解率が90%でも、予測をそのまま使った95%信頼区間が本当の値を含む割合は40%にとどまった。続編（Egami et al. 2026）は、予測したラベルを説明変数に使う場合にも補正を広げた。
-- **分類器の性能の指標にも、標準誤差を付ける。** Tomas-Valiente (2026) によると、2020年以降の *APSR* と *Political Analysis* の論文が人手でラベルを付けた評価用の標本は、中央値が500件だった。該当する文書が少ない分類では、この大きさだと指標が大きくぶれる。
+- **正解率が高くても、予測をそのまま使わない。** [Egami et al. (2023)](https://doi.org/10.52202/075280-3000) のシミュレーションでは、正解率が90%でも、予測をそのまま使った95%信頼区間が本当の値を含む割合は40%にとどまった。続編（[Egami et al. 2026](https://naokiegami.com/paper/dsl_ss.pdf)）は、予測したラベルを説明変数に使う場合にも補正を広げた。
+- **分類器の性能の指標にも、標準誤差を付ける。** [Tomas-Valiente (2026)](https://doi.org/10.1017/pan.2026.10065) によると、2020年以降の *APSR* と *Political Analysis* の論文が人手でラベルを付けた評価用の標本は、中央値が500件だった。該当する文書が少ない分類では、この大きさだと指標が大きくぶれる。
 - **評価用の標本は、予測で層に分けて抜く。** 同じ論文は、該当すると予測された文書を多めに抜き、抜く確率の逆数で重みを付ける方法を示した。指標の分散が最も小さくなる配分は、式で決まる。
-- **LLM が定義に従っているかを、使う前に確かめる。** Halterman and Keith (2026) では、70億〜120億パラメータの公開モデルは、追加の学習なしではラベル付けの手引き（コードブック）に従う力に限界があった。Barrie, Palaiologou, and Törnberg (2026) は、同じ指示文のくり返しや言い換えでラベルがどれだけ変わるかを測る指標を示した。
+- **LLM が定義に従っているかを、使う前に確かめる。** [Halterman and Keith (2026)](https://doi.org/10.1017/pan.2025.10017) では、70億〜120億パラメータの公開モデルは、追加の学習なしではラベル付けの手引き（コードブック）に従う力に限界があった。[Barrie, Palaiologou, and Törnberg (2026)](https://doi.org/10.1017/psrm.2026.10159) は、同じ指示文のくり返しや言い換えでラベルがどれだけ変わるかを測る指標を示した。
 
 ## 実データの例：欧州議会の石炭補助金の討論
 
@@ -169,6 +169,7 @@ record(
   naive_python = unname(reticulate::py$naive_py$params[["against"]]),
   all_human = truth,
   recent = "Tomas-Valiente (2026, Political Analysis)",
+  recent_url = "https://doi.org/10.1017/pan.2026.10065",
   # 弱い分類器なら、替えても同じ300文では 0.40〜0.41 に収まる（よく当たる分類器なら 0.43 に近づく）。外れたら CI が公開を止める
   expect = c(0.39, 0.42)
 )
@@ -344,18 +345,18 @@ for name, f, data in [("全部に人手のラベル", "y ~ x", d), ("そのま�
 
 ## 落とし穴
 
-- **層に分けて抜いたら、必ず重みを付ける。** 該当すると予測された文書を多く抜いたまま F1 を計算すると、性能を高く見積もる（Tomas-Valiente 2026）。評価用の文書を、分類器の学習に使ってもいけない。
-- **予測を説明変数に使う場合は、式が変わる。** ここで示した擬似的な結果は、予測したラベルを結果に使うときのものである。説明変数に使うときは、結果の値ではなく、推定の条件式（モーメント）のほうを補正する（Egami et al. 2026、R の `dsl`）。
-- **ラベルが安定していても、正しいとは限らない。** 指示文を言い換えても LLM の答えが変わらないことは、正確さと再現性に必要な条件だが、それだけでは足りない（Barrie et al. 2026）。正しさは人手のラベルで確かめる。
+- **層に分けて抜いたら、必ず重みを付ける。** 該当すると予測された文書を多く抜いたまま F1 を計算すると、性能を高く見積もる（[Tomas-Valiente 2026](https://doi.org/10.1017/pan.2026.10065)）。評価用の文書を、分類器の学習に使ってもいけない。
+- **予測を説明変数に使う場合は、式が変わる。** ここで示した擬似的な結果は、予測したラベルを結果に使うときのものである。説明変数に使うときは、結果の値ではなく、推定の条件式（モーメント）のほうを補正する（[Egami et al. 2026](https://naokiegami.com/paper/dsl_ss.pdf)、R の `dsl`）。
+- **ラベルが安定していても、正しいとは限らない。** 指示文を言い換えても LLM の答えが変わらないことは、正確さと再現性に必要な条件だが、それだけでは足りない（[Barrie et al. 2026](https://doi.org/10.1017/psrm.2026.10159)）。正しさは人手のラベルで確かめる。
 - **標準誤差が何のばらつきを表すかを決めておく。** この例の目標は「この討論の1,500文」の値である。一方、表の標準誤差は、1,500文も大きな母集団から独立に抜いたとみなした値なので、300文の選び方だけによるずれ（RMSE）より大きい。しかも、反対票を投じた議員は `r n_against` 人しかおらず、同じ発言が6言語で重なっているので、文どうしは独立ではない。ほかの討論や議員に当てはまるとは言えない。
 
 ## 参考文献
 
-- Angelopoulos, A. N., Bates, S., Fannjiang, C., Jordan, M. I., & Zrnic, T. (2023). Prediction-powered inference. *Science*, 382(6671), 669–674.
-- Angelopoulos, A. N., Duchi, J. C., & Zrnic, T. (2026). PPI++: Efficient prediction-powered inference. *Annals of Applied Statistics*, 20(3), 2235–2252.
-- Barrie, C., Palaiologou, E., & Törnberg, P. (2026). Prompt stability scoring for text annotation with large language models. *Political Science Research and Methods*. Advance online publication. https://doi.org/10.1017/psrm.2026.10159
-- Benoit, K., Conway, D., Lauderdale, B. E., Laver, M., & Mikhaylov, S. (2016). Crowd-sourced text analysis: Reproducible and agile production of political data. *American Political Science Review*, 110(2), 278–295.
-- Egami, N., Hinck, M., Stewart, B. M., & Wei, H. (2023). Using imperfect surrogates for downstream inference: Design-based supervised learning for social science applications of large language models. *Advances in Neural Information Processing Systems*, 36, 68589–68601.
-- Egami, N., Hinck, M., Stewart, B. M., & Wei, H. (2026). Using large language model annotations for the social sciences: A general framework of using predicted variables in downstream analyses. Manuscript, conditionally accepted at *American Journal of Political Science*. https://naokiegami.com/paper/dsl_ss.pdf
-- Halterman, A., & Keith, K. A. (2026). Codebook LLMs: Evaluating LLMs as measurement tools for political science concepts. *Political Analysis*, 34(2), 188–204.
-- Tomas-Valiente, F. (2026). Uncertain performance: How to quantify uncertainty and draw test sets when evaluating classifiers. *Political Analysis*. Advance online publication. https://doi.org/10.1017/pan.2026.10065
+- Angelopoulos, A. N., Bates, S., Fannjiang, C., Jordan, M. I., & Zrnic, T. (2023). [Prediction-powered inference](https://doi.org/10.1126/science.adi6000). *Science*, 382(6671), 669–674.
+- Angelopoulos, A. N., Duchi, J. C., & Zrnic, T. (2026). [PPI++: Efficient prediction-powered inference](https://doi.org/10.1214/26-aoas2215). *Annals of Applied Statistics*, 20(3), 2235–2252.
+- Barrie, C., Palaiologou, E., & Törnberg, P. (2026). [Prompt stability scoring for text annotation with large language models](https://doi.org/10.1017/psrm.2026.10159). *Political Science Research and Methods*. Advance online publication.
+- Benoit, K., Conway, D., Lauderdale, B. E., Laver, M., & Mikhaylov, S. (2016). [Crowd-sourced text analysis: Reproducible and agile production of political data](https://doi.org/10.1017/s0003055416000058). *American Political Science Review*, 110(2), 278–295.
+- Egami, N., Hinck, M., Stewart, B. M., & Wei, H. (2023). [Using imperfect surrogates for downstream inference: Design-based supervised learning for social science applications of large language models](https://doi.org/10.52202/075280-3000). *Advances in Neural Information Processing Systems*, 36, 68589–68601.
+- Egami, N., Hinck, M., Stewart, B. M., & Wei, H. (2026). [Using large language model annotations for the social sciences: A general framework of using predicted variables in downstream analyses](https://naokiegami.com/paper/dsl_ss.pdf). Manuscript, conditionally accepted at *American Journal of Political Science*.
+- Halterman, A., & Keith, K. A. (2026). [Codebook LLMs: Evaluating LLMs as measurement tools for political science concepts](https://doi.org/10.1017/pan.2025.10017). *Political Analysis*, 34(2), 188–204.
+- Tomas-Valiente, F. (2026). [Uncertain performance: How to quantify uncertainty and draw test sets when evaluating classifiers](https://doi.org/10.1017/pan.2026.10065). *Political Analysis*. Advance online publication.

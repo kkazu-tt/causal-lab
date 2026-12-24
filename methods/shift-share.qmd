@@ -34,9 +34,9 @@ library(ShiftShareSE)
 
 ## 最近の論文で変わったこと
 
-- **どちらの道で識別するかを先に決める。** 道によって、使う標準誤差も、確かめるべきバランスも違う。通常の頑健な標準誤差やクラスター標準誤差でよいのはシェアの側の道で、シフトの側の道では次に述べる専用のものが要る。シェアが、いろいろなショックへのさらされ方をまとめて表す一般的なもの（産業別の雇用割合など）なら、シェアの外生性は主張しにくい（Borusyak, Hull, and Jaravel 2025）。
-- **通常の標準誤差は小さく出すぎる。** 産業構成が似た地域は、離れていても同じショックを受けるので、残差が相関する。効果のない乱数のシフトで回帰すると、5%の検定が、不均一分散に頑健な標準誤差で最大55%、州でクラスターしても最大45%の割合で棄却した。Adão, Kolesár, and Morales (2019) は、この相関を許す標準誤差（AKM）と、帰無仮説を課して作る区間（AKM0）を示した。
-- **同じ係数を、産業を単位にした回帰で出せる。** 地域の結果と処置を統制変数で残差化し、産業ごとにシェアで平均して、シフトを操作変数にする。係数は地域の 2SLS と同じになり、シフトが割り当てられた単位で推定するので標準誤差も正しくなる（Borusyak, Hull, and Jaravel 2022）。
+- **どちらの道で識別するかを先に決める。** 道によって、使う標準誤差も、確かめるべきバランスも違う。通常の頑健な標準誤差やクラスター標準誤差でよいのはシェアの側の道で、シフトの側の道では次に述べる専用のものが要る。シェアが、いろいろなショックへのさらされ方をまとめて表す一般的なもの（産業別の雇用割合など）なら、シェアの外生性は主張しにくい（[Borusyak, Hull, and Jaravel 2025](https://doi.org/10.1257/jep.20231370)）。
+- **通常の標準誤差は小さく出すぎる。** 産業構成が似た地域は、離れていても同じショックを受けるので、残差が相関する。効果のない乱数のシフトで回帰すると、5%の検定が、不均一分散に頑健な標準誤差で最大55%、州でクラスターしても最大45%の割合で棄却した。[Adão, Kolesár, and Morales (2019)](https://doi.org/10.1093/qje/qjz025) は、この相関を許す標準誤差（AKM）と、帰無仮説を課して作る区間（AKM0）を示した。
+- **同じ係数を、産業を単位にした回帰で出せる。** 地域の結果と処置を統制変数で残差化し、産業ごとにシェアで平均して、シフトを操作変数にする。係数は地域の 2SLS と同じになり、シフトが割り当てられた単位で推定するので標準誤差も正しくなる（[Borusyak, Hull, and Jaravel 2022](https://doi.org/10.1093/restud/rdab030)）。
 - **シェアの合計が1でなければ、合計を統制する。** シフトが製造業にしかなく、その平均が正だと、操作変数は製造業の割合が高い地域で自動的に大きくなる。期が複数なら、合計と期の交互作用を入れる（Borusyak, Hull, and Jaravel 2022, 2025）。
 
 ## 実データの例：中国からの輸入と製造業の雇用
@@ -141,6 +141,7 @@ record(
   se = main$se[["AKM"]],
   estimator = "シフトシェア 2SLS（シェアの合計 × 期を統制）、AKM の標準誤差（ShiftShareSE）",
   recent = "Borusyak, Hull, and Jaravel (2025, JEP)",
+  recent_url = "https://doi.org/10.1257/jep.20231370",
   beta = main$beta,
   beta_python = unname(reticulate::py$beta_py),
   akm_se = main$se[["AKM"]],
@@ -290,17 +291,17 @@ for name, C in [("統制なし", one), ("合計を統制", np.column_stack([one,
 
 ## 落とし穴
 
-- **州でクラスターしても直らない。** 残差の相関は、地理の近さではなく産業構成の近さから来る。Adão, Kolesár, and Morales (2019) は、このデータで、州でクラスターしても区間がほとんど変わらず、AKM と AKM0 では広がることを示した。
-- **産業が少ない、または1つの産業が大きいと、AKM も棄却しすぎる**（Adão, Kolesár, and Morales 2019）。実質的な産業の数と、シフトの平均・ばらつきを報告する。バランスの検定は、地域の側だけでなく産業の側でも行う（Borusyak, Hull, and Jaravel 2022, 2025）。
-- **シェアの外生性の道をとるなら、効いているシェアを示す。** シフトシェアの推定値は、シェアを1つずつ操作変数にした推定値を、重みを付けて足したものとして書ける（重みの合計は1だが、負の重みもありうる）。この重み（Rotemberg の重み）が大きい産業について、処置前の傾向やバランスを確かめる（Goldsmith-Pinkham, Sorkin, and Swift 2020; Borusyak, Hull, and Jaravel 2025）。
+- **州でクラスターしても直らない。** 残差の相関は、地理の近さではなく産業構成の近さから来る。[Adão, Kolesár, and Morales (2019)](https://doi.org/10.1093/qje/qjz025) は、このデータで、州でクラスターしても区間がほとんど変わらず、AKM と AKM0 では広がることを示した。
+- **産業が少ない、または1つの産業が大きいと、AKM も棄却しすぎる**（Adão, Kolesár, and Morales 2019）。実質的な産業の数と、シフトの平均・ばらつきを報告する。バランスの検定は、地域の側だけでなく産業の側でも行う（[Borusyak, Hull, and Jaravel 2022](https://doi.org/10.1093/restud/rdab030), 2025）。
+- **シェアの外生性の道をとるなら、効いているシェアを示す。** シフトシェアの推定値は、シェアを1つずつ操作変数にした推定値を、重みを付けて足したものとして書ける（重みの合計は1だが、負の重みもありうる）。この重み（Rotemberg の重み）が大きい産業について、処置前の傾向やバランスを確かめる（[Goldsmith-Pinkham, Sorkin, and Swift 2020](https://doi.org/10.1257/aer.20181047); [Borusyak, Hull, and Jaravel 2025](https://doi.org/10.1257/jep.20231370)）。
 - **シフトが何期も続いて相関すると、過去のシフトの遅れた効果が混ざる。** シェアを前の時期のものにするだけでは、この問題は解けない（Borusyak, Hull, and Jaravel 2025）。
 - **効果が一様でないとき、LATE と読めるのはシフトの側の道である。** シフトが無作為に近く、互いに相関せず、単調性が成り立てば、推定値は効果の正の重みの平均になる。シェアの側の道では、その解釈は難しい（Borusyak, Hull, and Jaravel 2025）。
 
 ## 参考文献
 
-- Adão, R., Kolesár, M., & Morales, E. (2019). Shift-share designs: Theory and inference. *Quarterly Journal of Economics*, 134(4), 1949–2010.
-- Autor, D. H., Dorn, D., & Hanson, G. H. (2013). The China syndrome: Local labor market effects of import competition in the United States. *American Economic Review*, 103(6), 2121–2168.
-- Bartik, T. J. (1991). *Who Benefits from State and Local Economic Development Policies?* W.E. Upjohn Institute for Employment Research.
-- Borusyak, K., Hull, P., & Jaravel, X. (2022). Quasi-experimental shift-share research designs. *Review of Economic Studies*, 89(1), 181–213.
-- Borusyak, K., Hull, P., & Jaravel, X. (2025). A practical guide to shift-share instruments. *Journal of Economic Perspectives*, 39(1), 181–204.
-- Goldsmith-Pinkham, P., Sorkin, I., & Swift, H. (2020). Bartik instruments: What, when, why, and how. *American Economic Review*, 110(8), 2586–2624.
+- Adão, R., Kolesár, M., & Morales, E. (2019). [Shift-share designs: Theory and inference](https://doi.org/10.1093/qje/qjz025). *Quarterly Journal of Economics*, 134(4), 1949–2010.
+- Autor, D. H., Dorn, D., & Hanson, G. H. (2013). [The China syndrome: Local labor market effects of import competition in the United States](https://doi.org/10.1257/aer.103.6.2121). *American Economic Review*, 103(6), 2121–2168.
+- Bartik, T. J. (1991). [*Who Benefits from State and Local Economic Development Policies?*](https://doi.org/10.17848/9780585223940) W.E. Upjohn Institute for Employment Research.
+- Borusyak, K., Hull, P., & Jaravel, X. (2022). [Quasi-experimental shift-share research designs](https://doi.org/10.1093/restud/rdab030). *Review of Economic Studies*, 89(1), 181–213.
+- Borusyak, K., Hull, P., & Jaravel, X. (2025). [A practical guide to shift-share instruments](https://doi.org/10.1257/jep.20231370). *Journal of Economic Perspectives*, 39(1), 181–204.
+- Goldsmith-Pinkham, P., Sorkin, I., & Swift, H. (2020). [Bartik instruments: What, when, why, and how](https://doi.org/10.1257/aer.20181047). *American Economic Review*, 110(8), 2586–2624.

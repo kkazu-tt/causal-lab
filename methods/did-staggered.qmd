@@ -37,9 +37,9 @@ library(HonestDiD)
 
 ## 最近の論文で変わったこと
 
-- **代入法：未処置の観察だけで「処置なし」を予測する。** まだ処置を受けていない観察だけで単位と年の固定効果を推定し、処置後の「処置がなかった場合の結果」を予測して、実際の結果から引く。効果のばらつき方に制限を置かず、誤差の分散が一定で系列相関もなければ、線形の不偏推定量の中で分散が最も小さい（Borusyak, Jaravel, and Spiess 2024）。
-- **どの並行トレンドを仮定したかを書く。** 全期間・全群の仮定は使えるデータを増やし、推定を精密にしうるが、処置前の傾きがそろっていなければ推定値が偏る。Baker et al. (2026) は、推定対象、仮定、推定量の順に決め、どの並行トレンドを置いたかを明記するよう勧める。段階的な処置に TWFE を使うことは勧めていない。
-- **処置前の検定に通るかではなく、どこまで崩れても結論が残るかを示す。** Rambachan and Roth (2023) は、並行トレンドの崩れを隣り合う期の間の変化で測り、処置後の崩れが処置前に見えた崩れの最大の $\bar M$ 倍を超えないと仮定し、そのもとで正しい信頼区間を作る。$\bar M$ を動かし、結論が変わる値を報告する。
+- **代入法：未処置の観察だけで「処置なし」を予測する。** まだ処置を受けていない観察だけで単位と年の固定効果を推定し、処置後の「処置がなかった場合の結果」を予測して、実際の結果から引く。効果のばらつき方に制限を置かず、誤差の分散が一定で系列相関もなければ、線形の不偏推定量の中で分散が最も小さい（[Borusyak, Jaravel, and Spiess 2024](https://doi.org/10.1093/restud/rdae007)）。
+- **どの並行トレンドを仮定したかを書く。** 全期間・全群の仮定は使えるデータを増やし、推定を精密にしうるが、処置前の傾きがそろっていなければ推定値が偏る。[Baker et al. (2026)](https://doi.org/10.1257/jel.20251650) は、推定対象、仮定、推定量の順に決め、どの並行トレンドを置いたかを明記するよう勧める。段階的な処置に TWFE を使うことは勧めていない。
+- **処置前の検定に通るかではなく、どこまで崩れても結論が残るかを示す。** [Rambachan and Roth (2023)](https://doi.org/10.1093/restud/rdad018) は、並行トレンドの崩れを隣り合う期の間の変化で測り、処置後の崩れが処置前に見えた崩れの最大の $\bar M$ 倍を超えないと仮定し、そのもとで正しい信頼区間を作る。$\bar M$ を動かし、結論が変わる値を報告する。
 
 ## 実データの例：正当防衛の拡大と殺人
 
@@ -219,6 +219,7 @@ record(
   se = imp$std.error,
   estimator = "代入法（didimputation）",
   recent = "Baker, Callaway, Cunningham, Goodman-Bacon, and Sant'Anna (2026, JEL)",
+  recent_url = "https://doi.org/10.1257/jel.20251650",
   att_imputation = imp$estimate,
   att_imputation_python = reticulate::py$att_py,
   twfe = est[1], sunab = est[3], cs = est[4],
@@ -313,18 +314,18 @@ print(f"本当の ATT: {treated['tau'].mean():.3f}  TWFE: {twfe:.3f}  代入法:
 
 ## 落とし穴
 
-- **処置前と処置後の係数は、同じ物差しとは限らない。** `did` の既定（`base_period = "varying"`）では、処置前の係数は前の年からの変化、処置後の係数は処置の直前からの変化になる。代入法の処置前の係数も、処置後とは基準が違う。効果が無く、崩れが一定の傾きでも、図には処置の時点で折れ目や段差が出る（Roth 2026）。`HonestDiD` に渡すのは、上のように `base_period = "universal"` でそろえた係数にする。
-- **$\bar M = 1$ は安全な基準とは限らない。** 処置前と処置後の期間の長さが近ければ自然な出発点になるが、処置と同時に大きな出来事が起きていれば、崩れは処置前より大きくなりうる。区間は後の期間ほど広がる（Rambachan and Roth 2023）。
-- **重みは推定対象を変える。** 重み無しは「平均的な州」、人口の重みは「平均的な住民」への効果である（Baker et al. 2026）。このデータでは、人口で重みを付けると代入法の推定値は `r round(did_imputation(castle, "l_homicide", "g", "year", "state", wname = "popwt")$estimate, 3)` になる。
-- **群が小さいと標準誤差が小さく出すぎる。** 代入法の標準誤差は、群と年ごとの平均からのばらつきで作るので、群が大きいことを前提にする（Borusyak, Jaravel, and Spiess 2024）。2005年と2009年に施行したのは1州ずつで、この2州の処置後のばらつきは0と数えられる。
+- **処置前と処置後の係数は、同じ物差しとは限らない。** `did` の既定（`base_period = "varying"`）では、処置前の係数は前の年からの変化、処置後の係数は処置の直前からの変化になる。代入法の処置前の係数も、処置後とは基準が違う。効果が無く、崩れが一定の傾きでも、図には処置の時点で折れ目や段差が出る（[Roth 2026](https://doi.org/10.1007/s42973-026-00235-x)）。`HonestDiD` に渡すのは、上のように `base_period = "universal"` でそろえた係数にする。
+- **$\bar M = 1$ は安全な基準とは限らない。** 処置前と処置後の期間の長さが近ければ自然な出発点になるが、処置と同時に大きな出来事が起きていれば、崩れは処置前より大きくなりうる。区間は後の期間ほど広がる（[Rambachan and Roth 2023](https://doi.org/10.1093/restud/rdad018)）。
+- **重みは推定対象を変える。** 重み無しは「平均的な州」、人口の重みは「平均的な住民」への効果である（[Baker et al. 2026](https://doi.org/10.1257/jel.20251650)）。このデータでは、人口で重みを付けると代入法の推定値は `r round(did_imputation(castle, "l_homicide", "g", "year", "state", wname = "popwt")$estimate, 3)` になる。
+- **群が小さいと標準誤差が小さく出すぎる。** 代入法の標準誤差は、群と年ごとの平均からのばらつきで作るので、群が大きいことを前提にする（[Borusyak, Jaravel, and Spiess 2024](https://doi.org/10.1093/restud/rdae007)）。2005年と2009年に施行したのは1州ずつで、この2州の処置後のばらつきは0と数えられる。
 
 ## 参考文献
 
-- Allcott, H., Baron, E. J., Dee, T., Duckworth, A. L., Gentzkow, M., & Jacob, B. (2026). The effects of school phone bans: National evidence from lockable pouches. *Quarterly Journal of Economics*. Advance online publication. https://doi.org/10.1093/qje/qjag050
-- Baker, A., Callaway, B., Cunningham, S., Goodman-Bacon, A., & Sant'Anna, P. H. C. (2026). Difference-in-differences designs: A practitioner's guide. *Journal of Economic Literature*, 64(2), 498–557.
-- Borusyak, K., Jaravel, X., & Spiess, J. (2024). Revisiting event-study designs: Robust and efficient estimation. *Review of Economic Studies*, 91(6), 3253–3285.
-- Callaway, B., & Sant'Anna, P. H. C. (2021). Difference-in-differences with multiple time periods. *Journal of Econometrics*, 225(2), 200–230.
-- Cheng, C., & Hoekstra, M. (2013). Does strengthening self-defense law deter crime or escalate violence? Evidence from expansions to castle doctrine. *Journal of Human Resources*, 48(3), 821–854.
-- Rambachan, A., & Roth, J. (2023). A more credible approach to parallel trends. *Review of Economic Studies*, 90(5), 2555–2591.
-- Roth, J. (2026). Interpreting event-studies from recent difference-in-differences methods. *Japanese Economic Review*, 77(2), 275–288.
-- Sun, L., & Abraham, S. (2021). Estimating dynamic treatment effects in event studies with heterogeneous treatment effects. *Journal of Econometrics*, 225(2), 175–199.
+- Allcott, H., Baron, E. J., Dee, T., Duckworth, A. L., Gentzkow, M., & Jacob, B. (2026). [The effects of school phone bans: National evidence from lockable pouches](https://doi.org/10.1093/qje/qjag050). *Quarterly Journal of Economics*. Advance online publication.
+- Baker, A., Callaway, B., Cunningham, S., Goodman-Bacon, A., & Sant'Anna, P. H. C. (2026). [Difference-in-differences designs: A practitioner's guide](https://doi.org/10.1257/jel.20251650). *Journal of Economic Literature*, 64(2), 498–557.
+- Borusyak, K., Jaravel, X., & Spiess, J. (2024). [Revisiting event-study designs: Robust and efficient estimation](https://doi.org/10.1093/restud/rdae007). *Review of Economic Studies*, 91(6), 3253–3285.
+- Callaway, B., & Sant'Anna, P. H. C. (2021). [Difference-in-differences with multiple time periods](https://doi.org/10.1016/j.jeconom.2020.12.001). *Journal of Econometrics*, 225(2), 200–230.
+- Cheng, C., & Hoekstra, M. (2013). [Does strengthening self-defense law deter crime or escalate violence? Evidence from expansions to castle doctrine](https://doi.org/10.3368/jhr.48.3.821). *Journal of Human Resources*, 48(3), 821–854.
+- Rambachan, A., & Roth, J. (2023). [A more credible approach to parallel trends](https://doi.org/10.1093/restud/rdad018). *Review of Economic Studies*, 90(5), 2555–2591.
+- Roth, J. (2026). [Interpreting event-studies from recent difference-in-differences methods](https://doi.org/10.1007/s42973-026-00235-x). *Japanese Economic Review*, 77(2), 275–288.
+- Sun, L., & Abraham, S. (2021). [Estimating dynamic treatment effects in event studies with heterogeneous treatment effects](https://doi.org/10.1016/j.jeconom.2020.09.006). *Journal of Econometrics*, 225(2), 175–199.

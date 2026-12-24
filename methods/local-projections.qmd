@@ -27,10 +27,10 @@ library(fixest)
 
 ## 最近の論文で変わったこと
 
-- **LP の信頼区間は、モデルの小さな誤りに強い。遅れの短い VAR の区間は弱い。** Montiel Olea, Plagborg-Møller, Qian, and Wolf (2026) は、結果やショックをよく予測する遅れさえ統制していれば、ほかに小さな誤りがあっても、LP の区間は決めた割合で本当の値を含むことを示した。VAR の区間は、よく使われる長さの遅れでは、統計的に見つけにくい小さな誤りでも、含む割合が大きく下がりうる。石油価格のショックの例に合わせた模擬実験では、遅れを12か月か AIC で選んだ VAR の90%区間が本当の値を含む割合は、中期から長期の反応で60%を下回った。
+- **LP の信頼区間は、モデルの小さな誤りに強い。遅れの短い VAR の区間は弱い。** [Montiel Olea, Plagborg-Møller, Qian, and Wolf (2026)](https://doi.org/10.3982/ecta23345) は、結果やショックをよく予測する遅れさえ統制していれば、ほかに小さな誤りがあっても、LP の区間は決めた割合で本当の値を含むことを示した。VAR の区間は、よく使われる長さの遅れでは、統計的に見つけにくい小さな誤りでも、含む割合が大きく下がりうる。石油価格のショックの例に合わせた模擬実験では、遅れを12か月か AIC で選んだ VAR の90%区間が本当の値を含む割合は、中期から長期の反応で60%を下回った。
 - **VAR の区間が LP よりずっと狭いのは、よい知らせではない。** 同じ論文は、その場合は VAR の遅れを、区間の幅が LP と同じくらいになるまで増やすよう勧めている。LP に入れる遅れの数は、補助の VAR を推定して AIC で選ぶ。
-- **標準誤差は簡単になった。** 以前は、残差の系列相関を直す Newey–West の標準誤差が定番だった。遅れを1つ余分に入れておけば、不均一分散に頑健な標準誤差で足りる（Montiel Olea and Plagborg-Møller 2021; Jordà and Taylor 2025）。
-- **パネルの差の差法にも使われる。** Dube, Girardi, Jordà, and Taylor (2025) の LP-DiD は、h 期後までの変化を LP で推定し、比較をまだ処置されていない単位に限る。
+- **標準誤差は簡単になった。** 以前は、残差の系列相関を直す Newey–West の標準誤差が定番だった。遅れを1つ余分に入れておけば、不均一分散に頑健な標準誤差で足りる（[Montiel Olea and Plagborg-Møller 2021](https://doi.org/10.3982/ecta18756); [Jordà and Taylor 2025](https://doi.org/10.1257/jel.20241521)）。
+- **パネルの差の差法にも使われる。** [Dube, Girardi, Jordà, and Taylor (2025)](https://doi.org/10.1002/jae.70000) の LP-DiD は、h 期後までの変化を LP で推定し、比較をまだ処置されていない単位に限る。
 
 ## 実データの例：政策金利と景気
 
@@ -122,6 +122,7 @@ record(
   method = "ローカル・プロジェクション（LP）",
   page = "methods/local-projections.html",
   recent = "Montiel Olea, Plagborg-Møller, Qian, and Wolf (2026, Econometrica)",
+  recent_url = "https://doi.org/10.3982/ecta23345",
   data = "lpirfs::interest_rules_var_data（米国の四半期、1955〜2003年）",
   question = "政策金利が1ポイント上がると、2年後の GDP ギャップは何ポイント動くか",
   estimand = "8四半期後のインパルス応答",
@@ -266,18 +267,18 @@ for h in range(5):
 
 ## 落とし穴
 
-- **遅れを入れないと、LP も頑健ではない。** LP が誤りに強いのは、結果やショックをよく予測する遅れを統制しているときである（Montiel Olea et al. 2026）。上の例で統制をすべて外すと、2年後の反応は `r round(coef(no_lag)[["FF"]], 2)` になる。
+- **遅れを入れないと、LP も頑健ではない。** LP が誤りに強いのは、結果やショックをよく予測する遅れを統制しているときである（[Montiel Olea et al. 2026](https://doi.org/10.3982/ecta23345)）。上の例で統制をすべて外すと、2年後の反応は `r round(coef(no_lag)[["FF"]], 2)` になる。
 - **点の推定がいつも VAR より正確なわけではない。** LP は偏りが小さい代わりに分散が大きく、反応の曲線もでこぼこになる。平均二乗誤差を小さくしたいだけなら、VAR が勝つことがある（Montiel Olea et al. 2026）。
-- **図の帯は、期ごとの区間である。** 「どこかの期で0と違う」「曲線全体がこの帯に入る」とは読めない。曲線全体について述べるなら、同時信頼区間（sup-t）を使う（Jordà and Taylor 2025）。
+- **図の帯は、期ごとの区間である。** 「どこかの期で0と違う」「曲線全体がこの帯に入る」とは読めない。曲線全体について述べるなら、同時信頼区間（sup-t）を使う（[Jordà and Taylor 2025](https://doi.org/10.1257/jel.20241521)）。
 - **標本が短く、変数の持続性が強いと偏る。** 水準のまま推定した LP の反応は、小さい標本では本当より小さく出やすい。結果を「h 期後 − 1期前」の差にし、統制する1期前の値も水準から前期との差に替えると、偏りはかなり減る（Jordà and Taylor 2025）。結果だけを差にして1期前の水準を統制に残すと、係数は元の回帰と変わらない。
-- **パネルでは、比較の単位を選ぶ。** 処置の時期がずれるとき、処置済みの単位を比較に残すと、二元固定効果と同じ種類の偏りが出る（Dube, Girardi, Jordà, and Taylor 2025）。
+- **パネルでは、比較の単位を選ぶ。** 処置の時期がずれるとき、処置済みの単位を比較に残すと、二元固定効果と同じ種類の偏りが出る（[Dube, Girardi, Jordà, and Taylor 2025](https://doi.org/10.1002/jae.70000)）。
 
 ## 参考文献
 
-- Dube, A., Girardi, D., Jordà, Ò., & Taylor, A. M. (2025). A local projections approach to difference-in-differences. *Journal of Applied Econometrics*, 40(7), 741–758.
-- Jordà, Ò. (2005). Estimation and inference of impulse responses by local projections. *American Economic Review*, 95(1), 161–182.
-- Jordà, Ò., & Taylor, A. M. (2025). Local projections. *Journal of Economic Literature*, 63(1), 59–110.
-- Montiel Olea, J. L., & Plagborg-Møller, M. (2021). Local projection inference is simpler and more robust than you think. *Econometrica*, 89(4), 1789–1823.
-- Montiel Olea, J. L., Plagborg-Møller, M., Qian, E., & Wolf, C. K. (2026). Double robustness of local projections and some unpleasant VARithmetic. *Econometrica*, 94(4), 1313–1343.
-- Nakamura, E., & Steinsson, J. (2018). Identification in macroeconomics. *Journal of Economic Perspectives*, 32(3), 59–86.
-- Plagborg-Møller, M., & Wolf, C. K. (2021). Local projections and VARs estimate the same impulse responses. *Econometrica*, 89(2), 955–980.
+- Dube, A., Girardi, D., Jordà, Ò., & Taylor, A. M. (2025). [A local projections approach to difference-in-differences](https://doi.org/10.1002/jae.70000). *Journal of Applied Econometrics*, 40(7), 741–758.
+- Jordà, Ò. (2005). [Estimation and inference of impulse responses by local projections](https://doi.org/10.1257/0002828053828518). *American Economic Review*, 95(1), 161–182.
+- Jordà, Ò., & Taylor, A. M. (2025). [Local projections](https://doi.org/10.1257/jel.20241521). *Journal of Economic Literature*, 63(1), 59–110.
+- Montiel Olea, J. L., & Plagborg-Møller, M. (2021). [Local projection inference is simpler and more robust than you think](https://doi.org/10.3982/ecta18756). *Econometrica*, 89(4), 1789–1823.
+- Montiel Olea, J. L., Plagborg-Møller, M., Qian, E., & Wolf, C. K. (2026). [Double robustness of local projections and some unpleasant VARithmetic](https://doi.org/10.3982/ecta23345). *Econometrica*, 94(4), 1313–1343.
+- Nakamura, E., & Steinsson, J. (2018). [Identification in macroeconomics](https://doi.org/10.1257/jep.32.3.59). *Journal of Economic Perspectives*, 32(3), 59–86.
+- Plagborg-Møller, M., & Wolf, C. K. (2021). [Local projections and VARs estimate the same impulse responses](https://doi.org/10.3982/ecta17813). *Econometrica*, 89(2), 955–980.

@@ -232,23 +232,23 @@ print(f"比較群の重みの最大: {w[~t].max():.1f}  比較群の有効標本
 
 ## 落とし穴
 
-- **無交絡は検定できない。** バランスがそろうのは観察された共変量だけで、観察されない交絡は残りうる。lalonde でも、比較群の選び方や共変量の組み方で推定値が大きく動くことが示されている（Smith and Todd 2005）。
-- **重なりを先に確かめる。** 傾向スコアが0や1に近い人がいると、重みが極端になり、少数の人で推定が決まる。重なりのある範囲に絞る方法もある（Crump, Hotz, Imbens, and Mitnik 2009）が、その場合は推定の対象の集団が変わる。
-- **バランスは検定の p 値ではなく、標準化平均差で見る。** p 値は標本の大きさで変わり、比較群を減らすだけで「有意でない」にできてしまう（Imai, King, and Stuart 2008）。
-- **傾向スコアでのマッチングは、かえってバランスを悪くすることがある。** 傾向スコアだけで組を作ると、共変量そのものは似ていない組が混ざる（King and Nielsen 2019）。マハラノビス距離や完全一致を組み合わせる方法、重み付けの方法も比べる。
-- **マッチング後の標準誤差には注意が要る。** 組を作ったことによる依存を無視すると誤る。復元ありのマッチングでは Abadie and Imbens (2006) の分散を使い、ブートストラップは使えない（Abadie and Imbens 2008）。非復元のマッチングのあとに回帰するなら、組でクラスターした標準誤差が使える（Abadie and Spiess 2022）。このページの最近傍マッチングは非復元である。
+- **無交絡は検定できない。** バランスがそろうのは観察された共変量だけで、観察されない交絡は残りうる。lalonde でも、比較群の選び方や共変量の組み方で推定値が大きく動くことが示されている（[Smith and Todd 2005](https://doi.org/10.1016/j.jeconom.2004.04.011)）。
+- **重なりを先に確かめる。** 傾向スコアが0や1に近い人がいると、重みが極端になり、少数の人で推定が決まる。重なりのある範囲に絞る方法もある（[Crump, Hotz, Imbens, and Mitnik 2009](https://doi.org/10.1093/biomet/asn055)）が、その場合は推定の対象の集団が変わる。
+- **バランスは検定の p 値ではなく、標準化平均差で見る。** p 値は標本の大きさで変わり、比較群を減らすだけで「有意でない」にできてしまう（[Imai, King, and Stuart 2008](https://doi.org/10.1111/j.1467-985x.2007.00527.x)）。
+- **傾向スコアでのマッチングは、かえってバランスを悪くすることがある。** 傾向スコアだけで組を作ると、共変量そのものは似ていない組が混ざる（[King and Nielsen 2019](https://doi.org/10.1017/pan.2019.11)）。マハラノビス距離や完全一致を組み合わせる方法、重み付けの方法も比べる。
+- **マッチング後の標準誤差には注意が要る。** 組を作ったことによる依存を無視すると誤る。復元ありのマッチングでは [Abadie and Imbens (2006)](https://doi.org/10.1111/j.1468-0262.2006.00655.x) の分散を使い、ブートストラップは使えない（[Abadie and Imbens 2008](https://doi.org/10.3982/ecta6474)）。非復元のマッチングのあとに回帰するなら、組でクラスターした標準誤差が使える（[Abadie and Spiess 2022](https://doi.org/10.1080/01621459.2020.1840383)）。このページの最近傍マッチングは非復元である。
 
 最近の論文をもとにした続き：[二重機械学習](dml.qmd)、[因果フォレストと割当ルール](causal-forest.qmd)、[観察されない交絡への感度分析](sensitivity.qmd)。
 
 ## 参考文献
 
-- Abadie, A., & Imbens, G. W. (2006). Large sample properties of matching estimators for average treatment effects. *Econometrica*, 74(1), 235–267.
-- Abadie, A., & Imbens, G. W. (2008). On the failure of the bootstrap for matching estimators. *Econometrica*, 76(6), 1537–1557.
-- Abadie, A., & Spiess, J. (2022). Robust post-matching inference. *Journal of the American Statistical Association*, 117(538), 983–995.
-- Crump, R. K., Hotz, V. J., Imbens, G. W., & Mitnik, O. A. (2009). Dealing with limited overlap in estimation of average treatment effects. *Biometrika*, 96(1), 187–199.
-- Dehejia, R. H., & Wahba, S. (1999). Causal effects in nonexperimental studies: Reevaluating the evaluation of training programs. *Journal of the American Statistical Association*, 94(448), 1053–1062.
-- Imai, K., King, G., & Stuart, E. A. (2008). Misunderstandings between experimentalists and observationalists about causal inference. *Journal of the Royal Statistical Society: Series A*, 171(2), 481–502.
-- King, G., & Nielsen, R. (2019). Why propensity scores should not be used for matching. *Political Analysis*, 27(4), 435–454.
-- LaLonde, R. J. (1986). Evaluating the econometric evaluations of training programs with experimental data. *American Economic Review*, 76(4), 604–620.
-- Rosenbaum, P. R., & Rubin, D. B. (1983). The central role of the propensity score in observational studies for causal effects. *Biometrika*, 70(1), 41–55.
-- Smith, J. A., & Todd, P. E. (2005). Does matching overcome LaLonde's critique of nonexperimental estimators? *Journal of Econometrics*, 125(1–2), 305–353.
+- Abadie, A., & Imbens, G. W. (2006). [Large sample properties of matching estimators for average treatment effects](https://doi.org/10.1111/j.1468-0262.2006.00655.x). *Econometrica*, 74(1), 235–267.
+- Abadie, A., & Imbens, G. W. (2008). [On the failure of the bootstrap for matching estimators](https://doi.org/10.3982/ecta6474). *Econometrica*, 76(6), 1537–1557.
+- Abadie, A., & Spiess, J. (2022). [Robust post-matching inference](https://doi.org/10.1080/01621459.2020.1840383). *Journal of the American Statistical Association*, 117(538), 983–995.
+- Crump, R. K., Hotz, V. J., Imbens, G. W., & Mitnik, O. A. (2009). [Dealing with limited overlap in estimation of average treatment effects](https://doi.org/10.1093/biomet/asn055). *Biometrika*, 96(1), 187–199.
+- Dehejia, R. H., & Wahba, S. (1999). [Causal effects in nonexperimental studies: Reevaluating the evaluation of training programs](https://doi.org/10.1080/01621459.1999.10473858). *Journal of the American Statistical Association*, 94(448), 1053–1062.
+- Imai, K., King, G., & Stuart, E. A. (2008). [Misunderstandings between experimentalists and observationalists about causal inference](https://doi.org/10.1111/j.1467-985x.2007.00527.x). *Journal of the Royal Statistical Society: Series A*, 171(2), 481–502.
+- King, G., & Nielsen, R. (2019). [Why propensity scores should not be used for matching](https://doi.org/10.1017/pan.2019.11). *Political Analysis*, 27(4), 435–454.
+- LaLonde, R. J. (1986). [Evaluating the econometric evaluations of training programs with experimental data](https://ideas.repec.org/a/aea/aecrev/v76y1986i4p604-20.html). *American Economic Review*, 76(4), 604–620.
+- Rosenbaum, P. R., & Rubin, D. B. (1983). [The central role of the propensity score in observational studies for causal effects](https://doi.org/10.1093/biomet/70.1.41). *Biometrika*, 70(1), 41–55.
+- Smith, J. A., & Todd, P. E. (2005). [Does matching overcome LaLonde's critique of nonexperimental estimators?](https://doi.org/10.1016/j.jeconom.2004.04.011) *Journal of Econometrics*, 125(1–2), 305–353.

@@ -38,8 +38,8 @@ $$
 
 ## 最近の論文で変わったこと
 
-- **単調性の向きが、共変量によって違ってよくなった。** Semenova (2025) は、共変量の値ごとに向きがそろっていればよい（条件付きの単調性）として上下限を作り直し、機械学習で選んだ多くの共変量も使えるようにした。Lee (2009) が使った職業訓練の実験では、訓練が就業を増やす層と減らす層が見つかり、全員で向きが同じとは言いにくい。90週目の賃金では、Lee の上下限はほぼ1点（同論文の計算で約0.05）につぶれるが、条件付きの単調性の下では0をまたぐ。
-- **処置が観察の有無をまったく動かさない層があると、通常の標準誤差が使えない。** 共変量で人を層に分けると、処置を受けても観察される確率が変わらない層がありうる。Heiler, Kaufmann, and Veliyev (2026) は、そうした層の人が1人もいないときに限り、鋭い上下限に通常の漸近理論（標準誤差と正規近似）が使えることを示した。確率が等しいところで、切る群が処置群から比較群に入れ替わり、上下限の式が折れ曲がるからである。割り当てられても訓練に参加しない人がいる実験では、こうした層が大きくなりやすい。
+- **単調性の向きが、共変量によって違ってよくなった。** [Semenova (2025)](https://doi.org/10.1016/j.jeconom.2025.106055) は、共変量の値ごとに向きがそろっていればよい（条件付きの単調性）として上下限を作り直し、機械学習で選んだ多くの共変量も使えるようにした。[Lee (2009)](https://doi.org/10.1111/j.1467-937x.2009.00536.x) が使った職業訓練の実験では、訓練が就業を増やす層と減らす層が見つかり、全員で向きが同じとは言いにくい。90週目の賃金では、Lee の上下限はほぼ1点（同論文の計算で約0.05）につぶれるが、条件付きの単調性の下では0をまたぐ。
+- **処置が観察の有無をまったく動かさない層があると、通常の標準誤差が使えない。** 共変量で人を層に分けると、処置を受けても観察される確率が変わらない層がありうる。[Heiler, Kaufmann, and Veliyev (2026)](https://doi.org/10.1016/j.jeconom.2026.106344) は、そうした層の人が1人もいないときに限り、鋭い上下限に通常の漸近理論（標準誤差と正規近似）が使えることを示した。確率が等しいところで、切る群が処置群から比較群に入れ替わり、上下限の式が折れ曲がるからである。割り当てられても訓練に参加しない人がいる実験では、こうした層が大きくなりやすい。
 - **折れ曲がりを、外側から滑らかにならす。** 同論文は、鋭い上下限を必ず含む少し広い上下限を滑らかな関数で作り、それに標準誤差を付ける。区間は広めになるが、効果を含む確率は保たれる。208週目の時給（対数）では −0.005〜0.113 で、Lee (2009) の −0.019〜0.093 に近い。
 - **処置のおかげで観察される人の効果にも、上下限が付く。** 同論文は、処置で $S$ が変わる人の効果も扱う。ただし、結果の取りうる範囲に限りがなければ、上下限は意味のある値にならない。
 
@@ -160,6 +160,7 @@ record(
   ci_label = "どちらでも働く人の効果の95%区間",
   estimator = sprintf("単純な差は効果にならない。どちらでも働く人の効果の Lee の上下限は %s", range_text(all4[c("lower", "upper")])),
   recent = "Heiler, Kaufmann, and Veliyev (2026, J. Econometrics)",
+  recent_url = "https://doi.org/10.1016/j.jeconom.2026.106344",
   lower = unname(all4["lower"]),
   lower_python = reticulate::py$lower,
   upper = unname(all4["upper"]),
@@ -304,15 +305,15 @@ print(f"群ごとに計算した上下限: {lo:.3f} 〜 {hi:.3f}")
 
 ## 落とし穴
 
-- **上下限が狭いのは、効果が正確に分かった印ではない。** 観察される割合の差がたまたま0に近いと、上下限はつぶれる。Lee (2009) も、差が0に近いと通常の近似が悪くなると注意し、切らない差の信頼区間も報告して、2つを合わせた区間を使う控えめな方法を挙げている。
-- **単調性は、結果・処置・観察の有無だけからは検定できない。** 共変量があれば手がかりは得られる。ある群では処置で観察が増え、別の群では減るなら、全員で向きが同じという仮定に反する（Lee 2009; Semenova 2025）。
+- **上下限が狭いのは、効果が正確に分かった印ではない。** 観察される割合の差がたまたま0に近いと、上下限はつぶれる。[Lee (2009)](https://doi.org/10.1111/j.1467-937x.2009.00536.x) も、差が0に近いと通常の近似が悪くなると注意し、切らない差の信頼区間も報告して、2つを合わせた区間を使う控えめな方法を挙げている。
+- **単調性は、結果・処置・観察の有無だけからは検定できない。** 共変量があれば手がかりは得られる。ある群では処置で観察が増え、別の群では減るなら、全員で向きが同じという仮定に反する（Lee 2009; [Semenova 2025](https://doi.org/10.1016/j.jeconom.2025.106055)）。
 - **対象は、どちらでも観察される人だけである。** 処置のおかげで観察された人の効果も、全員の平均処置効果も、この上下限からは分からない（Lee 2009）。どんな人がどれだけいるかを、上下限と一緒に示す。
 - **割り当ての確率が層で違う実験では、重みか層別が要る。** このデータで男女を分けずに計算すると、上下限は `r range_text(with(JC, lee_bounds(log(earny4), works, assignment))[c("lower", "upper")])` に下がる。稼ぎの低い女性が処置群に多いからである。
 
 ## 参考文献
 
-- Heiler, P., Kaufmann, A., & Veliyev, B. (2026). Treatment evaluation at the intensive and extensive margins. *Journal of Econometrics*, 258, 106344.
-- Imbens, G. W., & Manski, C. F. (2004). Confidence intervals for partially identified parameters. *Econometrica*, 72(6), 1845–1857.
-- Lee, D. S. (2009). Training, wages, and sample selection: Estimating sharp bounds on treatment effects. *Review of Economic Studies*, 76(3), 1071–1102.
-- Schochet, P. Z., Burghardt, J., & McConnell, S. (2008). Does Job Corps work? Impact findings from the National Job Corps Study. *American Economic Review*, 98(5), 1864–1886.
-- Semenova, V. (2025). Generalized Lee bounds. *Journal of Econometrics*, 251, 106055.
+- Heiler, P., Kaufmann, A., & Veliyev, B. (2026). [Treatment evaluation at the intensive and extensive margins](https://doi.org/10.1016/j.jeconom.2026.106344). *Journal of Econometrics*, 258, 106344.
+- Imbens, G. W., & Manski, C. F. (2004). [Confidence intervals for partially identified parameters](https://doi.org/10.1111/j.1468-0262.2004.00555.x). *Econometrica*, 72(6), 1845–1857.
+- Lee, D. S. (2009). [Training, wages, and sample selection: Estimating sharp bounds on treatment effects](https://doi.org/10.1111/j.1467-937x.2009.00536.x). *Review of Economic Studies*, 76(3), 1071–1102.
+- Schochet, P. Z., Burghardt, J., & McConnell, S. (2008). [Does Job Corps work? Impact findings from the National Job Corps Study](https://doi.org/10.1257/aer.98.5.1864). *American Economic Review*, 98(5), 1864–1886.
+- Semenova, V. (2025). [Generalized Lee bounds](https://doi.org/10.1016/j.jeconom.2025.106055). *Journal of Econometrics*, 251, 106055.

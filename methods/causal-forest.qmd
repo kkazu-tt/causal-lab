@@ -35,10 +35,10 @@ data(schoolrct, package = "grf")
 
 ## 最近の論文で変わったこと
 
-- **1人ずつの効果ではなく、要約を推定する。** 因果フォレストの理論は、条件がそろえば $\tau(x)$ そのものの信頼区間を作れることを示した（Wager and Athey 2018）。Chernozhukov, Demirer, Duflo, and Fernández-Val (2025) は、共変量が多いとその条件は確かめようがないとして、機械学習の予測を $\tau(x)$ の粗い代理とだけみなす。代理が不正確でも、別のデータで計った GATES や、効果の大きい組と小さい組の特徴の比較（CLAN）は正しく推測できる。
-- **分割をくり返し、中央値でまとめる。** 標本を学習用と評価用に分けると、結果は分け方の乱数で動く。同じ論文は分割を250回くり返し、点推定と信頼区間の両端をそれぞれ中央値で報告した。Imai and Li (2025) は、くり返しの計算が重いことを指摘し、1回の分割を交差適合で使い回す別の方法を示している。
-- **順位づけとルールを、それ自体として評価する。** RATE は、優先順位の高い人ほど効果が大きいかを1つの数で表す（Yadlowsky et al. 2025）。Athey and Wager (2021) は、浅い決定木のような単純なルールに限ったうえで最もよいものを選ぶ方法と、選んだルールが最良のルールからどれだけ劣りうるかの保証を示した。
-- **対象の選び方に使われ始めた。** Bertrand, Crépon, Marguerie, and Premand (2026) は、コートジボワールの公共事業の実験で、対象の選び方を変えると厚生が大きく上がりうることを示した。2021年のワーキングペーパー版では、事業の期間中の所得への効果は、予測した効果の上位4分の1で下位4分の1の2.2倍あり、女性だけ、または元の所得が低いと予測される人だけを選ぶ単純なルールでも、費用対効果が30〜52%よくなるとしている。
+- **1人ずつの効果ではなく、要約を推定する。** 因果フォレストの理論は、条件がそろえば $\tau(x)$ そのものの信頼区間を作れることを示した（[Wager and Athey 2018](https://doi.org/10.1080/01621459.2017.1319839)）。[Chernozhukov, Demirer, Duflo, and Fernández-Val (2025)](https://doi.org/10.3982/ecta19303) は、共変量が多いとその条件は確かめようがないとして、機械学習の予測を $\tau(x)$ の粗い代理とだけみなす。代理が不正確でも、別のデータで計った GATES や、効果の大きい組と小さい組の特徴の比較（CLAN）は正しく推測できる。
+- **分割をくり返し、中央値でまとめる。** 標本を学習用と評価用に分けると、結果は分け方の乱数で動く。同じ論文は分割を250回くり返し、点推定と信頼区間の両端をそれぞれ中央値で報告した。[Imai and Li (2025)](https://doi.org/10.3982/ecta22261) は、くり返しの計算が重いことを指摘し、1回の分割を交差適合で使い回す別の方法を示している。
+- **順位づけとルールを、それ自体として評価する。** RATE は、優先順位の高い人ほど効果が大きいかを1つの数で表す（[Yadlowsky et al. 2025](https://doi.org/10.1080/01621459.2024.2393466)）。[Athey and Wager (2021)](https://doi.org/10.3982/ecta15732) は、浅い決定木のような単純なルールに限ったうえで最もよいものを選ぶ方法と、選んだルールが最良のルールからどれだけ劣りうるかの保証を示した。
+- **対象の選び方に使われ始めた。** [Bertrand, Crépon, Marguerie, and Premand (2026)](https://doi.org/10.1257/app.20240586) は、コートジボワールの公共事業の実験で、対象の選び方を変えると厚生が大きく上がりうることを示した。2021年のワーキングペーパー版では、事業の期間中の所得への効果は、予測した効果の上位4分の1で下位4分の1の2.2倍あり、女性だけ、または元の所得が低いと予測される人だけを選ぶ単純なルールでも、費用対効果が30〜52%よくなるとしている。
 
 ## 実データの例：高校の金融教育
 
@@ -164,6 +164,7 @@ record(
   se = ate[["std.err"]],
   estimator = "因果フォレストの AIPW（grf、学校でクラスター）",
   recent = "Chernozhukov, Demirer, Duflo, and Fernández-Val (2025, Econometrica)",
+  recent_url = "https://doi.org/10.3982/ecta19303",
   published = 4.35, # grf の公式の文書（The grf guide）が同じデータで報告している値
   ate = ate[["estimate"]],
   ate_python = reticulate::py$ate$params[["Intercept"]],
@@ -305,21 +306,21 @@ print(f"ルールで選んだ人の平均の効果: 学習に使ったデータ 
 
 ## 落とし穴
 
-- **予測値のばらつきは、効果の違いの証拠にならない。** 上の例の森は、生徒ごとの効果を `r sprintf("%.1f", quantile(cf$predictions, 0.1))` 点（下から10%）から `r sprintf("%.1f", quantile(cf$predictions, 0.9))` 点（上から10%）まで違うと予測した。それでも、別の学校で計った組の差の区間は`r covers_zero(med["gap", ])`。違いがあると言うのは、評価用のデータの GATES や RATE で確かめてからにする（Chernozhukov et al. 2025; Yadlowsky et al. 2025）。
-- **交差検証の検定統計量をそのまま足し合わせない。** 予測と評価の役を入れ替えると、学習用のデータが重なるので検定統計量が互いに相関し、違いが無くても有意になりやすい。[`grf` の文書](https://grf-labs.github.io/grf/articles/rate_cv.html)のシミュレーションでは、違いの無いデータで5%の検定が16.8%棄却した。分割の中央値を使うか、使うデータを順に増やす方法（Wager 2024）を使う。
-- **割り当てた単位で分ける。** 学校ごとに処置を決めた実験で生徒を無作為に分けると、同じ学校の生徒が学習と評価の両方に入る。森の標本抽出も、分割も、標準誤差も、学校の単位にする（Athey and Wager 2019）。
+- **予測値のばらつきは、効果の違いの証拠にならない。** 上の例の森は、生徒ごとの効果を `r sprintf("%.1f", quantile(cf$predictions, 0.1))` 点（下から10%）から `r sprintf("%.1f", quantile(cf$predictions, 0.9))` 点（上から10%）まで違うと予測した。それでも、別の学校で計った組の差の区間は`r covers_zero(med["gap", ])`。違いがあると言うのは、評価用のデータの GATES や RATE で確かめてからにする（[Chernozhukov et al. 2025](https://doi.org/10.3982/ecta19303); [Yadlowsky et al. 2025](https://doi.org/10.1080/01621459.2024.2393466)）。
+- **交差検証の検定統計量をそのまま足し合わせない。** 予測と評価の役を入れ替えると、学習用のデータが重なるので検定統計量が互いに相関し、違いが無くても有意になりやすい。[`grf` の文書](https://grf-labs.github.io/grf/articles/rate_cv.html)のシミュレーションでは、違いの無いデータで5%の検定が16.8%棄却した。分割の中央値を使うか、使うデータを順に増やす方法（[Wager 2024](https://arxiv.org/abs/2405.05534)）を使う。
+- **割り当てた単位で分ける。** 学校ごとに処置を決めた実験で生徒を無作為に分けると、同じ学校の生徒が学習と評価の両方に入る。森の標本抽出も、分割も、標準誤差も、学校の単位にする（[Athey and Wager 2019](https://doi.org/10.1353/obs.2019.0001)）。
 - **効果の大きい組の特徴を、違いの原因と読まない。** CLAN が示すのは、効果の大きさと一緒に動く特徴である。お金の自己管理の指数を変えれば効果が変わる、とは言えない（Chernozhukov et al. 2025）。
 - **違いを見つけるには、平均の効果より大きい標本が要る。** 大事だと考える違いが前もってあるなら、機械学習に探させず、分析計画に書いて検定するほうが検出力が高い（Chernozhukov et al. 2025）。`grf` では `best_linear_projection()` が、決めた変数と効果の関係を検定する。
 
 ## 参考文献
 
-- Athey, S., Tibshirani, J., & Wager, S. (2019). Generalized random forests. *Annals of Statistics*, 47(2), 1148–1178.
-- Athey, S., & Wager, S. (2019). Estimating treatment effects with causal forests: An application. *Observational Studies*, 5(2), 37–51.
-- Athey, S., & Wager, S. (2021). Policy learning with observational data. *Econometrica*, 89(1), 133–161.
-- Bertrand, M., Crépon, B., Marguerie, A., & Premand, P. (2026). Do workfare programs live up to their promises? Experimental evidence from Côte d'Ivoire. *American Economic Journal: Applied Economics*, 18(4), 112–153.
-- Bruhn, M., de Souza Leão, L., Legovini, A., Marchetti, R., & Zia, B. (2016). The impact of high school financial education: Evidence from a large-scale evaluation in Brazil. *American Economic Journal: Applied Economics*, 8(4), 256–295.
-- Chernozhukov, V., Demirer, M., Duflo, E., & Fernández-Val, I. (2025). Fisher–Schultz Lecture: Generic machine learning inference on heterogeneous treatment effects in randomized experiments, with an application to immunization in India. *Econometrica*, 93(4), 1121–1164.
-- Imai, K., & Li, M. L. (2025). A comment on: "Fisher–Schultz Lecture: Generic machine learning inference on heterogeneous treatment effects in randomized experiments, with an application to immunization in India" by Victor Chernozhukov, Mert Demirer, Esther Duflo, and Iván Fernández-Val. *Econometrica*, 93(4), 1165–1170.
-- Wager, S. (2024). *Sequential validation of treatment heterogeneity*. arXiv:2405.05534. Published as a comment in *Econometrica*, 93(4), 1171–1176 (2025).
-- Wager, S., & Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association*, 113(523), 1228–1242.
-- Yadlowsky, S., Fleming, S., Shah, N., Brunskill, E., & Wager, S. (2025). Evaluating treatment prioritization rules via rank-weighted average treatment effects. *Journal of the American Statistical Association*, 120(549), 38–51.
+- Athey, S., Tibshirani, J., & Wager, S. (2019). [Generalized random forests](https://doi.org/10.1214/18-aos1709). *Annals of Statistics*, 47(2), 1148–1178.
+- Athey, S., & Wager, S. (2019). [Estimating treatment effects with causal forests: An application](https://doi.org/10.1353/obs.2019.0001). *Observational Studies*, 5(2), 37–51.
+- Athey, S., & Wager, S. (2021). [Policy learning with observational data](https://doi.org/10.3982/ecta15732). *Econometrica*, 89(1), 133–161.
+- Bertrand, M., Crépon, B., Marguerie, A., & Premand, P. (2026). [Do workfare programs live up to their promises? Experimental evidence from Côte d'Ivoire](https://doi.org/10.1257/app.20240586). *American Economic Journal: Applied Economics*, 18(4), 112–153.
+- Bruhn, M., de Souza Leão, L., Legovini, A., Marchetti, R., & Zia, B. (2016). [The impact of high school financial education: Evidence from a large-scale evaluation in Brazil](https://doi.org/10.1257/app.20150149). *American Economic Journal: Applied Economics*, 8(4), 256–295.
+- Chernozhukov, V., Demirer, M., Duflo, E., & Fernández-Val, I. (2025). [Fisher–Schultz Lecture: Generic machine learning inference on heterogeneous treatment effects in randomized experiments, with an application to immunization in India](https://doi.org/10.3982/ecta19303). *Econometrica*, 93(4), 1121–1164.
+- Imai, K., & Li, M. L. (2025). [A comment on: "Fisher–Schultz Lecture: Generic machine learning inference on heterogeneous treatment effects in randomized experiments, with an application to immunization in India" by Victor Chernozhukov, Mert Demirer, Esther Duflo, and Iván Fernández-Val](https://doi.org/10.3982/ecta22261). *Econometrica*, 93(4), 1165–1170.
+- Wager, S. (2024). [*Sequential validation of treatment heterogeneity*](https://arxiv.org/abs/2405.05534). arXiv:2405.05534. Published as a comment in *Econometrica*, 93(4), 1171–1176 (2025).
+- Wager, S., & Athey, S. (2018). [Estimation and inference of heterogeneous treatment effects using random forests](https://doi.org/10.1080/01621459.2017.1319839). *Journal of the American Statistical Association*, 113(523), 1228–1242.
+- Yadlowsky, S., Fleming, S., Shah, N., Brunskill, E., & Wager, S. (2025). [Evaluating treatment prioritization rules via rank-weighted average treatment effects](https://doi.org/10.1080/01621459.2024.2393466). *Journal of the American Statistical Association*, 120(549), 38–51.

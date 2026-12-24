@@ -39,8 +39,8 @@ library(rdrobust)
 
 ## 最近の論文で変わったこと
 
-- **1つの平均にまとめる前に、境界に沿った違いを見る。** 境界の RD を使った82本の論文のうち、約93%は最も近い境界までの距離だけを使い、効果を1つにまとめていた（Cattaneo, Titiunik, and Yu 2026a）。著者らは、位置を使う方法を勧めている。
-- **距離に縮めると、境界の折れ目の近くで偏りが残る。** 距離を使う方法では、偏りが帯域と同じ速さでしか減らない点が、折れ目の近くに必ず残る。局所多項式の次数を上げても変わらない（Cattaneo, Titiunik, and Yu 2026b の定理2）。境界がなめらかなら、この問題は起きない。
+- **1つの平均にまとめる前に、境界に沿った違いを見る。** 境界の RD を使った82本の論文のうち、約93%は最も近い境界までの距離だけを使い、効果を1つにまとめていた（[Cattaneo, Titiunik, and Yu 2026a](https://arxiv.org/abs/2511.06474)）。著者らは、位置を使う方法を勧めている。
+- **距離に縮めると、境界の折れ目の近くで偏りが残る。** 距離を使う方法では、偏りが帯域と同じ速さでしか減らない点が、折れ目の近くに必ず残る。局所多項式の次数を上げても変わらない（[Cattaneo, Titiunik, and Yu 2026b](https://doi.org/10.1016/j.jeconom.2026.106266) の定理2）。境界がなめらかなら、この問題は起きない。
 - **折れ目に合わせて帯域を狭める。** 同じ論文は、折れ目までの距離に応じて帯域を狭める選び方を示し、`rd2d` に入れた。
 - **曲線全体の信頼帯を出せる。** 点ごとの信頼区間に加えて、境界のどの点も同時に覆う一様な信頼帯の理論がそろった（Cattaneo, Titiunik, and Yu 2026b, 2026c）。
 
@@ -162,6 +162,7 @@ record(
   corner_distance = distance$main$estimate.p[pos == 5],
   corner_distance_python = reticulate::py$distance_py$main$estimate.p[pos == 5],
   recent = "Cattaneo, Titiunik, and Yu (2026, Journal of Econometrics)",
+  recent_url = "https://doi.org/10.1016/j.jeconom.2026.106266",
   # 種を固定したこのデータでの推定値（5.07）の前後。乱数か帯域の選び方が変わったら CI が公開を止める
   expect = c(4.95, 5.2)
 )
@@ -279,15 +280,15 @@ print(f"位置を使う: {location:.2f}  距離を使う: {distance:.2f}  本当
 
 ## 落とし穴
 
-- **最も近い境界までの距離だけで「近い」と言わない。** 境界から同じ距離でも、北の端と南の端の住民は互いに遠い。最短距離は、境界に沿った位置の違いを捨ててしまう（Keele and Titiunik 2015）。
-- **距離を使うなら、折れ目をソフトに伝える。** `rd2d.distance` の既定は、境界がなめらかだとみなして帯域を選ぶ。折れ目の場所が分かれば `kink.position`、分からなければ `kink.unknown = TRUE` を指定する。次数を上げても代わりにならない（Cattaneo, Titiunik, and Yu 2026b）。
+- **最も近い境界までの距離だけで「近い」と言わない。** 境界から同じ距離でも、北の端と南の端の住民は互いに遠い。最短距離は、境界に沿った位置の違いを捨ててしまう（[Keele and Titiunik 2015](https://doi.org/10.1093/pan/mpu014)）。
+- **距離を使うなら、折れ目をソフトに伝える。** `rd2d.distance` の既定は、境界がなめらかだとみなして帯域を選ぶ。折れ目の場所が分かれば `kink.position`、分からなければ `kink.unknown = TRUE` を指定する。次数を上げても代わりにならない（[Cattaneo, Titiunik, and Yu 2026b](https://doi.org/10.1016/j.jeconom.2026.106266)）。
 - **同じ境界で変わる別の制度を調べる。** 地理的な境界では複数の処置が同時に変わることが多く、追加の仮定がなければ、知りたい処置の効果だけを取り出せない（Keele and Titiunik 2015）。
 - **境界をまたいだ住み分けを疑う。** 学校の質や住宅の値段が境界で変わるなら、人は境界に合わせて住む場所を選ぶ。処置の前に決まっていた変数を結果にして、効果が0になるかを境界の点ごとに確かめる（Keele and Titiunik 2015）。
-- **地理データでは、観測が独立とは限らない。** 上の方法の理論は、独立に抜いた標本を前提にしている。近くの人どうしの結果が似ていると、標準誤差が正しくない恐れがある（Cattaneo, Titiunik, and Yu 2026c）。
+- **地理データでは、観測が独立とは限らない。** 上の方法の理論は、独立に抜いた標本を前提にしている。近くの人どうしの結果が似ていると、標準誤差が正しくない恐れがある（[Cattaneo, Titiunik, and Yu 2026c](https://arxiv.org/abs/2505.05670)）。
 
 ## 参考文献
 
-- Cattaneo, M. D., Titiunik, R., & Yu, R. R. (2026a). Boundary discontinuity designs: Theory and practice. arXiv:2511.06474.
-- Cattaneo, M. D., Titiunik, R., & Yu, R. R. (2026b). Estimation and inference in boundary discontinuity designs: Distance-based methods. *Journal of Econometrics*, 256, 106266.
-- Cattaneo, M. D., Titiunik, R., & Yu, R. R. (2026c). Estimation and inference in boundary discontinuity designs: Location-based methods. arXiv:2505.05670.
-- Keele, L. J., & Titiunik, R. (2015). Geographic boundaries as regression discontinuities. *Political Analysis*, 23(1), 127–155.
+- Cattaneo, M. D., Titiunik, R., & Yu, R. R. (2026a). [Boundary discontinuity designs: Theory and practice](https://arxiv.org/abs/2511.06474). arXiv:2511.06474.
+- Cattaneo, M. D., Titiunik, R., & Yu, R. R. (2026b). [Estimation and inference in boundary discontinuity designs: Distance-based methods](https://doi.org/10.1016/j.jeconom.2026.106266). *Journal of Econometrics*, 256, 106266.
+- Cattaneo, M. D., Titiunik, R., & Yu, R. R. (2026c). [Estimation and inference in boundary discontinuity designs: Location-based methods](https://arxiv.org/abs/2505.05670). arXiv:2505.05670.
+- Keele, L. J., & Titiunik, R. (2015). [Geographic boundaries as regression discontinuities](https://doi.org/10.1093/pan/mpu014). *Political Analysis*, 23(1), 127–155.

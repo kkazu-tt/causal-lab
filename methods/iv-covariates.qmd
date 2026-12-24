@@ -31,10 +31,10 @@ p_text <- function(p) if (p < 0.001) "0.001 未満" else format(round(p, 3), nsm
 
 ## 最近の論文で変わったこと
 
-- **共変量を足しただけの 2SLS は、一般には LATE の加重平均ではない。** rich covariates が崩れると、操作変数によらず処置を受ける人の効果まで混ざり、その一部に負の重みが付く。経済学の主要5誌（2000〜2018年）で共変量つきの線形の操作変数法を使った論文99本のうち、飽和した定式化を一度でも使ったのは5本、それだけを使ったのは1本だった（Blandhol et al. 2026）。
-- **飽和させても、負の重みは残りうる。** 操作変数1つをそのまま使う通常の 2SLS は、第1段階の効果がどの区分でも同じだと暗に仮定する。操作変数の向きが区分によって逆だと、逆向きの区分に負の重みが付く。操作変数と区分の交互作用をすべて使う Angrist and Imbens (1995) の定式化なら、弱い単調性だけで重みは負にならない（Słoczyński 2026）。
+- **共変量を足しただけの 2SLS は、一般には LATE の加重平均ではない。** rich covariates が崩れると、操作変数によらず処置を受ける人の効果まで混ざり、その一部に負の重みが付く。経済学の主要5誌（2000〜2018年）で共変量つきの線形の操作変数法を使った論文99本のうち、飽和した定式化を一度でも使ったのは5本、それだけを使ったのは1本だった（[Blandhol et al. 2026](https://doi.org/10.1093/restud/rdag029)）。
+- **飽和させても、負の重みは残りうる。** 操作変数1つをそのまま使う通常の 2SLS は、第1段階の効果がどの区分でも同じだと暗に仮定する。操作変数の向きが区分によって逆だと、逆向きの区分に負の重みが付く。操作変数と区分の交互作用をすべて使う [Angrist and Imbens (1995)](https://doi.org/10.1080/01621459.1995.10476535) の定式化なら、弱い単調性だけで重みは負にならない（[Słoczyński 2026](https://doi.org/10.1093/restud/rdag116)）。
 - **交互作用がいつも良いわけではない。** 強い単調性が成り立つなら、どちらの重みも正になる。交互作用つきは、第1段階が強い区分をさらに重く数えるので、LATE からは遠ざかりうる（Słoczyński 2026）。
-- **それなら LATE を直接推定すればよい。** 操作変数が結果を動かした平均の大きさを、処置を動かした平均の大きさで割る。飽和させた共変量なら、平均を引いた区分のダミーと操作変数の交互作用を統制に加えた、1本の 2SLS で求まる（Słoczyński, Sun, and Uysal 2026）。
+- **それなら LATE を直接推定すればよい。** 操作変数が結果を動かした平均の大きさを、処置を動かした平均の大きさで割る。飽和させた共変量なら、平均を引いた区分のダミーと操作変数の交互作用を統制に加えた、1本の 2SLS で求まる（[Słoczyński, Sun, and Uysal 2026](https://arxiv.org/abs/2605.15115)）。
 
 ## 実データの例：大学への進学と賃金
 
@@ -143,6 +143,7 @@ record(
   se = unname(se(late)["fit_attend"]),
   estimator = "LATE の定式化の 2SLS（fixest）、操作変数は近くの4年制大学",
   recent = "Słoczyński (2026, REStud)",
+  recent_url = "https://doi.org/10.1093/restud/rdag116",
   late = est(late, "attend"),
   late_python = unname(reticulate::py$late_py$params[["attend"]]),
   usual = est(usual, "attend"),
@@ -303,22 +304,22 @@ print(f"RESET の p 値（x をそのまま足した場合）: {p:.3f}")
 
 ## 落とし穴
 
-- **交互作用は操作変数を増やす。** 区分ごとに操作変数ができるので、区分が多く小さいと、2SLS は第1段階の雑音まで拾って偏る。Słoczyński (2026) は、多数の操作変数のための事前検定（Mikusheva and Sun 2022）と、自分の観測を除いて第1段階を作るジャックナイフ型の推定量（Chao, Swanson, and Woutersen 2023 の FEJIV）を勧める。R には CRAN の `fejiv` がある。上の例でも、交互作用つきの第1段階の F は`r round(joint_f, 1)`しかない。推定値`r round(est(interacted, "attend"), 2)`は、OLS の方へ寄る偏りを疑って読む。
-- **共変量は多いほど良いわけではない。** 操作変数より後に決まる変数を統制すると、偏りが生じうる（post-instrument bias。Schuessler, Glynn, and Rueda 2026）。また、手当たりしだいに足すほど rich covariates は崩れやすくなる（Blandhol et al. 2026）。
-- **検定を通っても、仮定が正しいとは言えない。** RESET が見つけるのは非線形の見落としだけで、必要な共変量の欠落は見つけない。第1段階の符号の検定も、棄却されないことは単調性の証拠にならない。1つの区分の中に両方の向きの人がいれば、弱い単調性も崩れ、交互作用でも救えない（Słoczyński 2026; Słoczyński, Sun, and Uysal 2026）。
-- **κ による重み付けは、重みを正規化する。** Abadie (2003) の κ は、遵守者だけの平均を取り出すための重みである。これを使う推定量のうち、重みの合計を1にそろえないものは、結果の単位で値が変わる。Card のデータでは、対数をとる前の賃金をセントで測ると -0.319、ドルで測ると 0.170 になった（Słoczyński, Uysal, and Wooldridge 2025）。
+- **交互作用は操作変数を増やす。** 区分ごとに操作変数ができるので、区分が多く小さいと、2SLS は第1段階の雑音まで拾って偏る。[Słoczyński (2026)](https://doi.org/10.1093/restud/rdag116) は、多数の操作変数のための事前検定（[Mikusheva and Sun 2022](https://doi.org/10.1093/restud/rdab097)）と、自分の観測を除いて第1段階を作るジャックナイフ型の推定量（[Chao, Swanson, and Woutersen 2023](https://doi.org/10.1016/j.jeconom.2022.12.011) の FEJIV）を勧める。R には CRAN の `fejiv` がある。上の例でも、交互作用つきの第1段階の F は`r round(joint_f, 1)`しかない。推定値`r round(est(interacted, "attend"), 2)`は、OLS の方へ寄る偏りを疑って読む。
+- **共変量は多いほど良いわけではない。** 操作変数より後に決まる変数を統制すると、偏りが生じうる（post-instrument bias。[Schuessler, Glynn, and Rueda 2026](https://doi.org/10.1111/ajps.70064)）。また、手当たりしだいに足すほど rich covariates は崩れやすくなる（[Blandhol et al. 2026](https://doi.org/10.1093/restud/rdag029)）。
+- **検定を通っても、仮定が正しいとは言えない。** RESET が見つけるのは非線形の見落としだけで、必要な共変量の欠落は見つけない。第1段階の符号の検定も、棄却されないことは単調性の証拠にならない。1つの区分の中に両方の向きの人がいれば、弱い単調性も崩れ、交互作用でも救えない（Słoczyński 2026; [Słoczyński, Sun, and Uysal 2026](https://arxiv.org/abs/2605.15115)）。
+- **κ による重み付けは、重みを正規化する。** [Abadie (2003)](https://doi.org/10.1016/s0304-4076%2802%2900201-4) の κ は、遵守者だけの平均を取り出すための重みである。これを使う推定量のうち、重みの合計を1にそろえないものは、結果の単位で値が変わる。Card のデータでは、対数をとる前の賃金をセントで測ると -0.319、ドルで測ると 0.170 になった（[Słoczyński, Uysal, and Wooldridge 2025](https://doi.org/10.1080/07350015.2024.2332763)）。
 
 ## 参考文献
 
-- Abadie, A. (2003). Semiparametric instrumental variable estimation of treatment response models. *Journal of Econometrics*, 113(2), 231–263.
-- Angrist, J. D., & Imbens, G. W. (1995). Two-stage least squares estimation of average causal effects in models with variable treatment intensity. *Journal of the American Statistical Association*, 90(430), 431–442.
-- Blandhol, C., Bonney, J., Mogstad, M., & Torgovitsky, A. (2026). When is TSLS actually LATE? *Review of Economic Studies*. Advance online publication. <https://doi.org/10.1093/restud/rdag029>
-- Card, D. (1995). Using geographic variation in college proximity to estimate the return to schooling. In L. N. Christofides, E. K. Grant, & R. Swidinsky (Eds.), *Aspects of Labour Market Behaviour: Essays in Honour of John Vanderkamp* (pp. 201–222). University of Toronto Press.
-- Chao, J. C., Swanson, N. R., & Woutersen, T. (2023). Jackknife estimation of a cluster-sample IV regression model with many weak instruments. *Journal of Econometrics*, 235(2), 1747–1769.
-- Kitagawa, T. (2015). A test for instrument validity. *Econometrica*, 83(5), 2043–2063.
-- Mikusheva, A., & Sun, L. (2022). Inference with many weak instruments. *Review of Economic Studies*, 89(5), 2663–2686.
-- Ramsey, J. B. (1969). Tests for specification errors in classical linear least-squares regression analysis. *Journal of the Royal Statistical Society: Series B*, 31(2), 350–371.
-- Schuessler, J., Glynn, A. N., & Rueda, M. R. (2026). Post-instrument bias. *American Journal of Political Science*. Advance online publication. <https://doi.org/10.1111/ajps.70064>
-- Słoczyński, T. (2026). When should we (not) interpret linear IV estimands as LATE? *Review of Economic Studies*. Advance online publication. <https://doi.org/10.1093/restud/rdag116>
-- Słoczyński, T., Sun, L., & Uysal, S. D. (2026). *A practical guide to instrumental variables methods with heterogeneous treatment effects*. arXiv:2605.15115. <https://arxiv.org/abs/2605.15115>
-- Słoczyński, T., Uysal, S. D., & Wooldridge, J. M. (2025). Abadie's kappa and weighting estimators of the local average treatment effect. *Journal of Business & Economic Statistics*, 43(1), 164–177.
+- Abadie, A. (2003). [Semiparametric instrumental variable estimation of treatment response models](https://doi.org/10.1016/s0304-4076%2802%2900201-4). *Journal of Econometrics*, 113(2), 231–263.
+- Angrist, J. D., & Imbens, G. W. (1995). [Two-stage least squares estimation of average causal effects in models with variable treatment intensity](https://doi.org/10.1080/01621459.1995.10476535). *Journal of the American Statistical Association*, 90(430), 431–442.
+- Blandhol, C., Bonney, J., Mogstad, M., & Torgovitsky, A. (2026). [When is TSLS actually LATE?](https://doi.org/10.1093/restud/rdag029) *Review of Economic Studies*. Advance online publication.
+- Card, D. (1995). [Using geographic variation in college proximity to estimate the return to schooling](https://doi.org/10.3386/w4483). In L. N. Christofides, E. K. Grant, & R. Swidinsky (Eds.), *Aspects of Labour Market Behaviour: Essays in Honour of John Vanderkamp* (pp. 201–222). University of Toronto Press.
+- Chao, J. C., Swanson, N. R., & Woutersen, T. (2023). [Jackknife estimation of a cluster-sample IV regression model with many weak instruments](https://doi.org/10.1016/j.jeconom.2022.12.011). *Journal of Econometrics*, 235(2), 1747–1769.
+- Kitagawa, T. (2015). [A test for instrument validity](https://doi.org/10.3982/ecta11974). *Econometrica*, 83(5), 2043–2063.
+- Mikusheva, A., & Sun, L. (2022). [Inference with many weak instruments](https://doi.org/10.1093/restud/rdab097). *Review of Economic Studies*, 89(5), 2663–2686.
+- Ramsey, J. B. (1969). [Tests for specification errors in classical linear least-squares regression analysis](https://doi.org/10.1111/j.2517-6161.1969.tb00796.x). *Journal of the Royal Statistical Society: Series B*, 31(2), 350–371.
+- Schuessler, J., Glynn, A. N., & Rueda, M. R. (2026). [Post-instrument bias](https://doi.org/10.1111/ajps.70064). *American Journal of Political Science*. Advance online publication.
+- Słoczyński, T. (2026). [When should we (not) interpret linear IV estimands as LATE?](https://doi.org/10.1093/restud/rdag116) *Review of Economic Studies*. Advance online publication.
+- Słoczyński, T., Sun, L., & Uysal, S. D. (2026). [*A practical guide to instrumental variables methods with heterogeneous treatment effects*](https://arxiv.org/abs/2605.15115). arXiv:2605.15115.
+- Słoczyński, T., Uysal, S. D., & Wooldridge, J. M. (2025). [Abadie's kappa and weighting estimators of the local average treatment effect](https://doi.org/10.1080/07350015.2024.2332763). *Journal of Business & Economic Statistics*, 43(1), 164–177.

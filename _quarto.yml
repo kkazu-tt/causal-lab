@@ -62,14 +62,14 @@ website:
   page-footer:
     left: "コードは [GitHub](https://github.com/kkazu-tt/causal-lab) で公開（MIT。同梱の quarto-live と lucide は [各ライセンス](https://github.com/kkazu-tt/causal-lab/tree/main/LICENSES)）。文章と図は [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)。毎週、最新の R・Python で作り直しています。利用の集計に Cloudflare Web Analytics（Cookie を使わない）を使っています。"
 
-format:
-  html:
-    theme: cosmo
-    css: styles.css
-    toc: true
-    toc-title: このページ
-    code-copy: true
-    code-tools: false
+# format: html の下に書くと、手法のページ（format: live-html）には効かない。両方に効くよう、ここに置く
+format: html
+theme: cosmo
+css: styles.css
+toc: true
+toc-title: このページ
+code-copy: true
+code-tools: false
 
 execute:
   warning: false

@@ -32,10 +32,10 @@ library(fect)
 
 ## 最近の論文で変わったこと
 
-- **処置効果の違いに頑健な推定量に替えても、符号はほぼ保たれるが、結論は弱くなる。** Chiu, Lan, Liu, and Xu (2026) は、政治学の主要3誌に2017〜2023年に載った、二元固定効果（TWFE）を使う49本を再分析した。FEct の推定値の符号は、49本すべてで元の TWFE と同じだった。ただし、5%水準で有意でない論文は1本から12本に増えた。
+- **処置効果の違いに頑健な推定量に替えても、符号はほぼ保たれるが、結論は弱くなる。** [Chiu, Lan, Liu, and Xu (2026)](https://doi.org/10.1017/s0003055425000243) は、政治学の主要3誌に2017〜2023年に載った、二元固定効果（TWFE）を使う49本を再分析した。FEct の推定値の符号は、49本すべてで元の TWFE と同じだった。ただし、5%水準で有意でない論文は1本から12本に増えた。
 - **より大きな問題は、並行トレンドの崩れと検出力の不足である。** 処置の直前に残る差を補正し、そこから先の崩れの変化を、処置前に見えた最大の変化の半分まで許して検定し直した。効果が0という仮説を棄却できたのは、42本のうち8本だけだった（同じ論文）。著者たちは、事前の検定の結果にかかわらず、この感度分析を行うよう勧めている。
-- **診断を予測の誤差で行う。** Liu, Wang, and Xu (2024) は、処置の直前の数期を隠して予測し、差が0に近いかを見るプラセボ検定を提案した。「差が0」を棄却できないことだけに頼らず、「差が十分に小さい」ことを示す同等性の検定も並べる。
-- **イベントスタディの図は、TWFE の図と同じようには読めない。** 反事実を予測する推定では、処置前の点と処置後の点の作り方が違う。効果がなく、並行トレンドがずっと同じように崩れているだけでも、処置の時点に段差が現れることがある（Roth 2026）。
+- **診断を予測の誤差で行う。** [Liu, Wang, and Xu (2024)](https://doi.org/10.1111/ajps.12723) は、処置の直前の数期を隠して予測し、差が0に近いかを見るプラセボ検定を提案した。「差が0」を棄却できないことだけに頼らず、「差が十分に小さい」ことを示す同等性の検定も並べる。
+- **イベントスタディの図は、TWFE の図と同じようには読めない。** 反事実を予測する推定では、処置前の点と処置後の点の作り方が違う。効果がなく、並行トレンドがずっと同じように崩れているだけでも、処置の時点に段差が現れることがある（[Roth 2026](https://doi.org/10.1007/s42973-026-00235-x)）。
 
 ## 実データの例1：直接民主制と帰化（FEct で足りる例）
 
@@ -206,6 +206,7 @@ record(
   method = "反事実を予測するパネルの推定",
   page = "methods/panel-counterfactual.html",
   recent = "Chiu, Lan, Liu, and Xu (2026, APSR)",
+  recent_url = "https://doi.org/10.1017/s0003055425000243",
   data = "fect::hh2019（スイスの1,209の自治体、1991〜2009年）",
   question = "帰化の可否を住民投票でなく議会が決めると、帰化率（%）は上がるか",
   estimand = "ATT",
@@ -297,18 +298,18 @@ print(f"本当の ATT: {effect[d['D'] == 1].mean():.2f}  TWFE: {twfe:.2f}  FEct:
 
 ## 落とし穴
 
-- **因子の数で結論が変わる。** 例2で因子を1・2・3・4個にすると、ATT は `r paste(sprintf("%.1f", by_r), collapse = "・")` ポイントと動く。因子を使う方法は、モデルの選び方と形の誤りの影響を受けやすい（Liu, Wang, and Xu 2024）。1つの数だけを報告せず、数を変えた結果とプラセボ検定を並べる。
-- **処置前の期間が短い単位は、反事実を予測しにくい。** 処置前の期間が短いと、因子への反応の強さを正確に推定できず、推定値が偏りうる（Xu 2017）。固定効果だけでも影響はある。例1で、処置前の年が5年に満たない `r fe$N - fe_long$N` の自治体を除くと、ATT は `r round(fe_att, 2)` から `r sprintf("%.2f", fe_long$att.avg)` に変わる。
-- **処置前の点が0に近いのは、当てはめに使ったからかもしれない。** `fect` の図の処置前の点は標本内の残差で、並行トレンドの崩れを小さく見せる（Roth 2026）。崩れの判断は、観測を隠して予測するプラセボ検定で行う。
-- **検定を通っても、並行トレンドの証明にはならない。** 検出力が足りないだけのことがある。崩れの大きさを仮定して結論が保てるかを見る感度分析を合わせて行う（Rambachan and Roth 2023; Chiu, Lan, Liu, and Xu 2026）。
+- **因子の数で結論が変わる。** 例2で因子を1・2・3・4個にすると、ATT は `r paste(sprintf("%.1f", by_r), collapse = "・")` ポイントと動く。因子を使う方法は、モデルの選び方と形の誤りの影響を受けやすい（[Liu, Wang, and Xu 2024](https://doi.org/10.1111/ajps.12723)）。1つの数だけを報告せず、数を変えた結果とプラセボ検定を並べる。
+- **処置前の期間が短い単位は、反事実を予測しにくい。** 処置前の期間が短いと、因子への反応の強さを正確に推定できず、推定値が偏りうる（[Xu 2017](https://doi.org/10.1017/pan.2016.2)）。固定効果だけでも影響はある。例1で、処置前の年が5年に満たない `r fe$N - fe_long$N` の自治体を除くと、ATT は `r round(fe_att, 2)` から `r sprintf("%.2f", fe_long$att.avg)` に変わる。
+- **処置前の点が0に近いのは、当てはめに使ったからかもしれない。** `fect` の図の処置前の点は標本内の残差で、並行トレンドの崩れを小さく見せる（[Roth 2026](https://doi.org/10.1007/s42973-026-00235-x)）。崩れの判断は、観測を隠して予測するプラセボ検定で行う。
+- **検定を通っても、並行トレンドの証明にはならない。** 検出力が足りないだけのことがある。崩れの大きさを仮定して結論が保てるかを見る感度分析を合わせて行う（[Rambachan and Roth 2023](https://doi.org/10.1093/restud/rdad018); [Chiu, Lan, Liu, and Xu 2026](https://doi.org/10.1017/s0003055425000243)）。
 - **処置が戻るデータでは、持ち越しを確かめる。** 処置が終わった後の観測にも効果が残っていると、それを使って作った反事実が歪む。終わった直後の数期を隠して予測する検定で確かめ、残っていればその期間をモデルから外す（Liu, Wang, and Xu 2024）。
 
 ## 参考文献
 
-- Athey, S., Bayati, M., Doudchenko, N., Imbens, G., & Khosravi, K. (2021). Matrix completion methods for causal panel data models. *Journal of the American Statistical Association*, 116(536), 1716–1730.
-- Chiu, A., Lan, X., Liu, Z., & Xu, Y. (2026). Causal panel analysis under parallel trends: Lessons from a large reanalysis study. *American Political Science Review*, 120(1), 245–266.
-- Hainmueller, J., & Hangartner, D. (2019). Does direct democracy hurt immigrant minorities? Evidence from naturalization decisions in Switzerland. *American Journal of Political Science*, 63(3), 530–547.
-- Liu, L., Wang, Y., & Xu, Y. (2024). A practical guide to counterfactual estimators for causal inference with time-series cross-sectional data. *American Journal of Political Science*, 68(1), 160–176.
-- Rambachan, A., & Roth, J. (2023). A more credible approach to parallel trends. *Review of Economic Studies*, 90(5), 2555–2591.
-- Roth, J. (2026). Interpreting event-studies from recent difference-in-differences methods. *Japanese Economic Review*, 77(2), 275–288.
-- Xu, Y. (2017). Generalized synthetic control method: Causal inference with interactive fixed effects models. *Political Analysis*, 25(1), 57–76.
+- Athey, S., Bayati, M., Doudchenko, N., Imbens, G., & Khosravi, K. (2021). [Matrix completion methods for causal panel data models](https://doi.org/10.1080/01621459.2021.1891924). *Journal of the American Statistical Association*, 116(536), 1716–1730.
+- Chiu, A., Lan, X., Liu, Z., & Xu, Y. (2026). [Causal panel analysis under parallel trends: Lessons from a large reanalysis study](https://doi.org/10.1017/s0003055425000243). *American Political Science Review*, 120(1), 245–266.
+- Hainmueller, J., & Hangartner, D. (2019). [Does direct democracy hurt immigrant minorities? Evidence from naturalization decisions in Switzerland](https://doi.org/10.1111/ajps.12433). *American Journal of Political Science*, 63(3), 530–547.
+- Liu, L., Wang, Y., & Xu, Y. (2024). [A practical guide to counterfactual estimators for causal inference with time-series cross-sectional data](https://doi.org/10.1111/ajps.12723). *American Journal of Political Science*, 68(1), 160–176.
+- Rambachan, A., & Roth, J. (2023). [A more credible approach to parallel trends](https://doi.org/10.1093/restud/rdad018). *Review of Economic Studies*, 90(5), 2555–2591.
+- Roth, J. (2026). [Interpreting event-studies from recent difference-in-differences methods](https://doi.org/10.1007/s42973-026-00235-x). *Japanese Economic Review*, 77(2), 275–288.
+- Xu, Y. (2017). [Generalized synthetic control method: Causal inference with interactive fixed effects models](https://doi.org/10.1017/pan.2016.2). *Political Analysis*, 25(1), 57–76.

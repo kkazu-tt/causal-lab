@@ -234,21 +234,21 @@ print(f"2SLS の推定値の中央50%の幅: {q75 - q25:.2f}")
 
 ## 落とし穴
 
-- **弱い操作変数は、2SLS を OLS の方へ偏らせ、検定を誤らせる。** 第1段階の F が10未満なら弱いとみなす目安が広く使われてきた（Staiger and Stock 1997; Stock and Yogo 2005）。ただし F が10を超えても、通常の t 検定（±1.96）で有意水準5%は保てない。正しく5%で検定するには F が約104.7を超える必要があり、F に応じて臨界値を広げる tF という手順がある（Lee et al. 2022）。不均一分散があるときは、頑健な F（実効 F）を使う（Montiel Olea and Pflueger 2013）。政治学で発表された IV の推定を再現した研究では、多くで第1段階が弱く、tF などで推論をやり直すと結論が保てないものがあった（Lal et al. 2024）。
+- **弱い操作変数は、2SLS を OLS の方へ偏らせ、検定を誤らせる。** 第1段階の F が10未満なら弱いとみなす目安が広く使われてきた（[Staiger and Stock 1997](https://doi.org/10.2307/2171753); [Stock and Yogo 2005](https://doi.org/10.1017/cbo9780511614491.006)）。ただし F が10を超えても、通常の t 検定（±1.96）で有意水準5%は保てない。正しく5%で検定するには F が約104.7を超える必要があり、F に応じて臨界値を広げる tF という手順がある（[Lee et al. 2022](https://doi.org/10.1257/aer.20211063)）。不均一分散があるときは、頑健な F（実効 F）を使う（[Montiel Olea and Pflueger 2013](https://doi.org/10.1080/00401706.2013.806694)）。政治学で発表された IV の推定を再現した研究では、多くで第1段階が弱く、tF などで推論をやり直すと結論が保てないものがあった（[Lal et al. 2024](https://doi.org/10.1017/pan.2024.2)）。
 - **除外制約は検定できない。** 操作変数が2つ以上あれば過剰識別の検定（J 検定）ができるが、それは少なくとも1つが妥当だという前提の上での検定であり、除外制約そのものを確かめるものではない。この例でも、売上税が高い州ではたばこへの態度が違う、といった経路がないことは論じるしかない。
-- **効果が単位ごとに違うと、推定値は全体の平均効果ではない。** 処置が二値なら、単調性の下で 2SLS が推定するのは、操作変数によって処置が変わる単位（遵守者）の平均効果である（局所平均処置効果、LATE。Imbens and Angrist 1994）。この例の価格のように処置が連続量なら、2SLS は、操作変数が処置を動かした範囲での限界的な効果を、操作変数が処置をどれだけ動かしたかで重み付けた平均になる（Angrist and Imbens 1995）。需要と供給の連立方程式の文脈では、Angrist, Graddy, and Imbens (2000) が魚の需要の例でこの解釈を示した。どちらの場合も、操作変数が変われば推定値も変わりうる。
+- **効果が単位ごとに違うと、推定値は全体の平均効果ではない。** 処置が二値なら、単調性の下で 2SLS が推定するのは、操作変数によって処置が変わる単位（遵守者）の平均効果である（局所平均処置効果、LATE。[Imbens and Angrist 1994](https://doi.org/10.2307/2951620)）。この例の価格のように処置が連続量なら、2SLS は、操作変数が処置を動かした範囲での限界的な効果を、操作変数が処置をどれだけ動かしたかで重み付けた平均になる（[Angrist and Imbens 1995](https://doi.org/10.1080/01621459.1995.10476535)）。需要と供給の連立方程式の文脈では、[Angrist, Graddy, and Imbens (2000)](https://doi.org/10.1111/1467-937x.00141) が魚の需要の例でこの解釈を示した。どちらの場合も、操作変数が変われば推定値も変わりうる。
 
 最近の論文をもとにした続き：[共変量を入れた操作変数法と LATE](iv-covariates.qmd)、[シフトシェア操作変数](shift-share.qmd)。
 
 ## 参考文献
 
-- Anderson, T. W., & Rubin, H. (1949). Estimation of the parameters of a single equation in a complete system of stochastic equations. *Annals of Mathematical Statistics*, 20(1), 46–63.
-- Angrist, J. D., Graddy, K., & Imbens, G. W. (2000). The interpretation of instrumental variables estimators in simultaneous equations models with an application to the demand for fish. *Review of Economic Studies*, 67(3), 499–527.
-- Angrist, J. D., & Imbens, G. W. (1995). Two-stage least squares estimation of average causal effects in models with variable treatment intensity. *Journal of the American Statistical Association*, 90(430), 431–442.
-- Imbens, G. W., & Angrist, J. D. (1994). Identification and estimation of local average treatment effects. *Econometrica*, 62(2), 467–475.
-- Lal, A., Lockhart, M., Xu, Y., & Zu, Z. (2024). How much should we trust instrumental variable estimates in political science? Practical advice based on 67 replicated studies. *Political Analysis*, 32(4), 521–540.
-- Lee, D. S., McCrary, J., Moreira, M. J., & Porter, J. (2022). Valid t-ratio inference for IV. *American Economic Review*, 112(10), 3260–3290.
-- Montiel Olea, J. L., & Pflueger, C. (2013). A robust test for weak instruments. *Journal of Business & Economic Statistics*, 31(3), 358–369.
-- Staiger, D., & Stock, J. H. (1997). Instrumental variables regression with weak instruments. *Econometrica*, 65(3), 557–586.
+- Anderson, T. W., & Rubin, H. (1949). [Estimation of the parameters of a single equation in a complete system of stochastic equations](https://doi.org/10.1214/aoms/1177730090). *Annals of Mathematical Statistics*, 20(1), 46–63.
+- Angrist, J. D., Graddy, K., & Imbens, G. W. (2000). [The interpretation of instrumental variables estimators in simultaneous equations models with an application to the demand for fish](https://doi.org/10.1111/1467-937x.00141). *Review of Economic Studies*, 67(3), 499–527.
+- Angrist, J. D., & Imbens, G. W. (1995). [Two-stage least squares estimation of average causal effects in models with variable treatment intensity](https://doi.org/10.1080/01621459.1995.10476535). *Journal of the American Statistical Association*, 90(430), 431–442.
+- Imbens, G. W., & Angrist, J. D. (1994). [Identification and estimation of local average treatment effects](https://doi.org/10.2307/2951620). *Econometrica*, 62(2), 467–475.
+- Lal, A., Lockhart, M., Xu, Y., & Zu, Z. (2024). [How much should we trust instrumental variable estimates in political science? Practical advice based on 67 replicated studies](https://doi.org/10.1017/pan.2024.2). *Political Analysis*, 32(4), 521–540.
+- Lee, D. S., McCrary, J., Moreira, M. J., & Porter, J. (2022). [Valid t-ratio inference for IV](https://doi.org/10.1257/aer.20211063). *American Economic Review*, 112(10), 3260–3290.
+- Montiel Olea, J. L., & Pflueger, C. (2013). [A robust test for weak instruments](https://doi.org/10.1080/00401706.2013.806694). *Journal of Business & Economic Statistics*, 31(3), 358–369.
+- Staiger, D., & Stock, J. H. (1997). [Instrumental variables regression with weak instruments](https://doi.org/10.2307/2171753). *Econometrica*, 65(3), 557–586.
 - Stock, J. H., & Watson, M. W. (2007). *Introduction to Econometrics* (2nd ed.). Pearson Addison Wesley.
-- Stock, J. H., & Yogo, M. (2005). Testing for weak instruments in linear IV regression. In D. W. K. Andrews & J. H. Stock (Eds.), *Identification and Inference for Econometric Models: Essays in Honor of Thomas Rothenberg* (pp. 80–108). Cambridge University Press.
+- Stock, J. H., & Yogo, M. (2005). [Testing for weak instruments in linear IV regression](https://doi.org/10.1017/cbo9780511614491.006). In D. W. K. Andrews & J. H. Stock (Eds.), *Identification and Inference for Econometric Models: Essays in Honor of Thomas Rothenberg* (pp. 80–108). Cambridge University Press.

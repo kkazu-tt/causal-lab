@@ -33,10 +33,10 @@ $R^2_{D \sim U \mid X}$ は、共変量 $X$ で説明できずに残った処置
 
 ## 最近の論文で変わったこと
 
-- **線形回帰の外でも、同じ形の式が使える。** Chernozhukov, Cinelli, Newey, Sharma, and Syrgkanis (2026) は、平均処置効果（ATE）や ATT、連続の処置の平均的な限界効果について、バイアス（$U$ を入れた値から、入れない値を引いた差）が $\rho \, C_Y \, C_D \, S$ と書けることを示した。$S$ はデータから推定できる。$C_Y$ と $C_D$ は $U$ の結果側と処置側の強さ、$\rho$ は、$U$ を落としたことで結果の予測に出る誤差と、処置の側の重みに出る誤差の相関である。線形回帰の式は、この特別な場合になる。
-- **処置側の強さの測り方は、推定する量で変わる。** 線形回帰では残差のばらつきを説明する割合だが、二値の処置の ATE では、処置の予測の精度 $1 / \mathrm{Var}(D \mid X)$ の平均が $U$ で何割増えるかになる。よく使われる周辺感度モデルは、処置のオッズが誰についても $\Lambda$ 倍までしか変わらないと仮定する。同論文は、これがバイアスの上限を出すのに必要な仮定より強いと指摘する。$\Lambda$ の仮定を置くなら、鋭い（これ以上狭められない）上下限の推定量を Dorn, Guo, and Kallus (2025) が示している。
+- **線形回帰の外でも、同じ形の式が使える。** [Chernozhukov, Cinelli, Newey, Sharma, and Syrgkanis (2026)](https://doi.org/10.1162/rest.a.1705) は、平均処置効果（ATE）や ATT、連続の処置の平均的な限界効果について、バイアス（$U$ を入れた値から、入れない値を引いた差）が $\rho \, C_Y \, C_D \, S$ と書けることを示した。$S$ はデータから推定できる。$C_Y$ と $C_D$ は $U$ の結果側と処置側の強さ、$\rho$ は、$U$ を落としたことで結果の予測に出る誤差と、処置の側の重みに出る誤差の相関である。線形回帰の式は、この特別な場合になる。
+- **処置側の強さの測り方は、推定する量で変わる。** 線形回帰では残差のばらつきを説明する割合だが、二値の処置の ATE では、処置の予測の精度 $1 / \mathrm{Var}(D \mid X)$ の平均が $U$ で何割増えるかになる。よく使われる周辺感度モデルは、処置のオッズが誰についても $\Lambda$ 倍までしか変わらないと仮定する。同論文は、これがバイアスの上限を出すのに必要な仮定より強いと指摘する。$\Lambda$ の仮定を置くなら、鋭い（これ以上狭められない）上下限の推定量を [Dorn, Guo, and Kallus (2025)](https://doi.org/10.1080/01621459.2024.2335588) が示している。
 - **機械学習で推定した効果にも、標本誤差を含めた上下限が付く。** これまでの手順は、回帰表の数字から計算するものだった。新しい論文は、交差適合（標本を分け、別の部分で学習した予測を使う）で $\hat\theta_s$ と $S$ を推定し、上下限の信頼限界まで出す（R の `dml.sensemakr`（GitHub で配布）、Python の `DoubleML`）。次に見る robustness value も、この信頼限界で定義し直している。
-- **Oster (2019) の $\delta$ だけでは、符号の頑健さは分からない。** $\delta$ は「観察されない変数による選択が、観察された変数による選択の何倍か」を表すとされ、効果がちょうど0になる値が報告されてきた。Masten and Poirier (2026) は、推定値の動く幅に制限を置かなければ、符号が逆になるのに要る $\delta$ は必ず1以下で、効果が0になる $\delta$ よりずっと小さいことがあると示した。このページの $R^2$ の測り方では、2つは一致する。
+- **[Oster (2019)](https://doi.org/10.1080/07350015.2016.1227711) の $\delta$ だけでは、符号の頑健さは分からない。** $\delta$ は「観察されない変数による選択が、観察された変数による選択の何倍か」を表すとされ、効果がちょうど0になる値が報告されてきた。[Masten and Poirier (2026)](https://doi.org/10.1257/aer.20230242) は、推定値の動く幅に制限を置かなければ、符号が逆になるのに要る $\delta$ は必ず1以下で、効果が0になる $\delta$ よりずっと小さいことがあると示した。このページの $R^2$ の測り方では、2つは一致する。
 
 ## 実データの例：ダルフールの暴力の被害と平和への態度
 
@@ -126,6 +126,7 @@ record(
   se = stats$se,
   estimator = sprintf("線形回帰。0にするには残差の %s を説明する交絡が要る", pct(stats$rv_q)),
   recent = "Chernozhukov, Cinelli, Newey, Sharma, and Syrgkanis (2026, REStat)",
+  recent_url = "https://doi.org/10.1162/rest.a.1705",
   estimate_python = py$est,
   rv = stats$rv_q,
   rv_python = py$rv,
@@ -263,17 +264,17 @@ print(f"ρ C_Y C_D S: {rho * C_Y * C_D * S:.3f}（ρ = {rho:.2f}）  |ρ| = 1 �
 
 ## 落とし穴
 
-- **RV に、一律の合格点は無い。** 同じ値でも、処置の割り当てをよく分かっている研究と、何が処置を決めたか分からない研究では意味が違う（Cinelli and Hazlett 2020）。RV だけを報告せず、その強さの交絡がありうるかを、割り当ての仕組みから論じる。
+- **RV に、一律の合格点は無い。** 同じ値でも、処置の割り当てをよく分かっている研究と、何が処置を決めたか分からない研究では意味が違う（[Cinelli and Hazlett 2020](https://doi.org/10.1111/rssb.12348)）。RV だけを報告せず、その強さの交絡がありうるかを、割り当ての仕組みから論じる。
 - **観察された共変量の $R^2$ を、そのまま交絡の強さの目安に使わない。** $U$ を落とした回帰では、共変量と結果の関係も $U$ で歪む。処置を条件に入れると、もともと無関係な共変量と $U$ に関係ができるからである。`sensemakr` の `ovb_bounds()` は、この分を補正した上限を出す（Cinelli and Hazlett 2020）。
 - **弱い共変量を物差しにすると、結論が頑健に見える。** 物差しに使えるのは、処置か結果を強く決めると説明できる共変量だけである（Cinelli and Hazlett 2020）。この例で性別を使うのは、村の中では性別が、狙われるかどうかを最も強く決めたと論じられるからである。
-- **Oster の $\delta = 1$ は、「交絡が共変量と同じ強さ」を意味しない。** $\delta$ は、処置との関係の比を結果との関係の比で割った値になっている。処置とも結果とも、共変量の10倍の関係を持つ交絡でも、10分の1の交絡でも、$\delta$ は1になる（Cinelli and Hazlett 2020; Masten and Poirier 2026）。
-- **$|\rho| = 1$ は最悪の場合である。** 交絡が処置と結果に違う形で効くなら、バイアスはこれより小さい。Chernozhukov et al. (2026) の例では、観察された共変量で計算した $|\rho|$ はどれも0.5以下だった。ただし、$\rho$ を小さく仮定するなら、その根拠も示す。
+- **Oster の $\delta = 1$ は、「交絡が共変量と同じ強さ」を意味しない。** $\delta$ は、処置との関係の比を結果との関係の比で割った値になっている。処置とも結果とも、共変量の10倍の関係を持つ交絡でも、10分の1の交絡でも、$\delta$ は1になる（Cinelli and Hazlett 2020; [Masten and Poirier 2026](https://doi.org/10.1257/aer.20230242)）。
+- **$|\rho| = 1$ は最悪の場合である。** 交絡が処置と結果に違う形で効くなら、バイアスはこれより小さい。[Chernozhukov et al. (2026)](https://doi.org/10.1162/rest.a.1705) の例では、観察された共変量で計算した $|\rho|$ はどれも0.5以下だった。ただし、$\rho$ を小さく仮定するなら、その根拠も示す。
 
 ## 参考文献
 
-- Chernozhukov, V., Cinelli, C., Newey, W. K., Sharma, A., & Syrgkanis, V. (2026). Long story short: Omitted variable bias in causal machine learning. *Review of Economics and Statistics*. Advance online publication. https://doi.org/10.1162/rest.a.1705
-- Cinelli, C., & Hazlett, C. (2020). Making sense of sensitivity: Extending omitted variable bias. *Journal of the Royal Statistical Society: Series B*, 82(1), 39–67.
-- Dorn, J., Guo, K., & Kallus, N. (2025). Doubly-valid/doubly-sharp sensitivity analysis for causal inference with unmeasured confounding. *Journal of the American Statistical Association*, 120(549), 331–342.
-- Hazlett, C. (2020). Angry or weary? How violence impacts attitudes toward peace among Darfurian refugees. *Journal of Conflict Resolution*, 64(5), 844–870.
-- Masten, M. A., & Poirier, A. (2026). The effect of omitted variables on the sign of regression coefficients. *American Economic Review*, 116(7), 2685–2710.
-- Oster, E. (2019). Unobservable selection and coefficient stability: Theory and evidence. *Journal of Business & Economic Statistics*, 37(2), 187–204.
+- Chernozhukov, V., Cinelli, C., Newey, W. K., Sharma, A., & Syrgkanis, V. (2026). [Long story short: Omitted variable bias in causal machine learning](https://doi.org/10.1162/rest.a.1705). *Review of Economics and Statistics*. Advance online publication.
+- Cinelli, C., & Hazlett, C. (2020). [Making sense of sensitivity: Extending omitted variable bias](https://doi.org/10.1111/rssb.12348). *Journal of the Royal Statistical Society: Series B*, 82(1), 39–67.
+- Dorn, J., Guo, K., & Kallus, N. (2025). [Doubly-valid/doubly-sharp sensitivity analysis for causal inference with unmeasured confounding](https://doi.org/10.1080/01621459.2024.2335588). *Journal of the American Statistical Association*, 120(549), 331–342.
+- Hazlett, C. (2020). [Angry or weary? How violence impacts attitudes toward peace among Darfurian refugees](https://doi.org/10.1177/0022002719879217). *Journal of Conflict Resolution*, 64(5), 844–870.
+- Masten, M. A., & Poirier, A. (2026). [The effect of omitted variables on the sign of regression coefficients](https://doi.org/10.1257/aer.20230242). *American Economic Review*, 116(7), 2685–2710.
+- Oster, E. (2019). [Unobservable selection and coefficient stability: Theory and evidence](https://doi.org/10.1080/07350015.2016.1227711). *Journal of Business & Economic Statistics*, 37(2), 187–204.

@@ -33,9 +33,9 @@ library(ranger)
 
 ## 最近の論文で変わったこと
 
-Ahrens et al. (2026) は、DML を提案した Chernozhukov et al. (2018) の著者を含む6人による解説で、使い方の手順を示した。
+[Ahrens et al. (2026)](https://doi.org/10.1257/jel.20261758) は、DML を提案した [Chernozhukov et al. (2018)](https://doi.org/10.1111/ectj.12097) の著者を含む6人による解説で、使い方の手順を示した。
 
-- **学習器の選び方で結論が変わることがある。** 2018年の論文の例では、学習器を替えても結論は変わらなかった。Ahrens et al. (2026) は、ネットで募集する仕事の報酬と、仕事が埋まるまでの時間の関係（Dube et al. 2020）を12の学習器で推定し直し、推定値が−3.9から2.1まで散らばることを示した。両端は、結果をほとんど予測できなかったニューラルネットの値である。最もよく当たった勾配ブースティングの3つは、−0.06から−0.04にまとまった。そこで、性質の違う学習器を並べ、学習に使っていないデータでの $R^2$ で当たり具合を比べることを勧めている。
+- **学習器の選び方で結論が変わることがある。** 2018年の論文の例では、学習器を替えても結論は変わらなかった。Ahrens et al. (2026) は、ネットで募集する仕事の報酬と、仕事が埋まるまでの時間の関係（[Dube et al. 2020](https://doi.org/10.1257/aeri.20180150)）を12の学習器で推定し直し、推定値が−3.9から2.1まで散らばることを示した。両端は、結果をほとんど予測できなかったニューラルネットの値である。最もよく当たった勾配ブースティングの3つは、−0.06から−0.04にまとまった。そこで、性質の違う学習器を並べ、学習に使っていないデータでの $R^2$ で当たり具合を比べることを勧めている。
 - **分割を変えてくり返す。** 交差適合の結果は、データの分け方の乱数で動く。何度かくり返して中央値を報告し、分割によって大きく動くなら、外れ値の多さ、重なりの悪さ、学習器の不安定さを疑う。
 - **直交性と交差適合は、片方だけでは足りない。** 下の例と同じ401(k) のデータに似せたシミュレーション（真の効果は約6,889ドル）で、傾向スコアの重み付けだけの推定は、交差適合をしても平均756ドル偏った。AIPW は交差適合をしないと95%区間が真の値を含む割合が91%に下がり、両方を使うと偏りは47ドル、割合は94.5%だった。
 - **共変量が少なくても使いどころがある。** 線形などの関数の形を前もって決めずに済むので、従来の回帰の結果を確かめる手段にもなる。
@@ -188,6 +188,7 @@ record(
   se = rf_ate[["se"]],
   estimator = "交差適合した AIPW（ランダムフォレスト、5通りの分割の中央値）",
   recent = "Ahrens, Chernozhukov, Hansen, Kozbur, Schaffer, and Wiemann (2026, JEL)",
+  recent_url = "https://doi.org/10.1257/jel.20261758",
   plm_forest = rf_plm[["est"]],
   published = 8105, # Chernozhukov et al. (2018) の表2（ランダムフォレスト、5分割）
   plm_linear = runs[["線形・ロジット"]][["plm", 1]],
@@ -316,20 +317,20 @@ print(f"本当の効果: 1  素朴な差し込みの平均: {np.mean(naive):.2f}
 
 ## 落とし穴
 
-- **機械学習は交絡を見つけてくれない。** 何をそろえれば無交絡になるかは、使う前に理屈で決める（Ahrens et al. 2026）。候補の変数を大量に入れて選ばせると、処置の影響を受けた変数など、そろえてはいけない変数が少し混じるだけで推定値が偏る（Hünermund, Louw, and Caspi 2023）。
-- **学習器を1つに決めない。** 上の例でも、学習器によって ATE は数千ドル違った。ラッソは、標本が大きくても効いている変数を落とし、交絡を残すことがある。Wüthrich and Zhu (2023) は、罰則を1.5倍にしても結果が変わらないかを確かめるよう勧めている。
-- **部分線形モデルの係数は ATE と限らない。** 効果が人によって違うと、係数は、資格のある人とない人が混ざっている（処置の分散が大きい）$X$ ほど重い平均になる（Goldsmith-Pinkham, Hull, and Kolesár 2024）。平均の効果を知りたいなら AIPW を使う。
-- **傾向スコアの端を見る。** 0や1に近い人には大きな重みが付き、上の線形・ロジットのように1世帯で推定値が動く。Chernozhukov et al. (2018) は0.01と0.99で切った。切る位置を変えて、結果が保たれるかも見る。
-- **まとまりのあるデータは、まとまりごとに分ける。** 同じ学校や同じ個人の観測が学習側と予測側に分かれると、交差適合をしても独立にならない。分割も標準誤差もまとまりの単位にする（Ahrens et al. 2026）。まとまりが2方向にあるときの方法もある（Chiang, Kato, Ma, and Sasaki 2022）。
+- **機械学習は交絡を見つけてくれない。** 何をそろえれば無交絡になるかは、使う前に理屈で決める（[Ahrens et al. 2026](https://doi.org/10.1257/jel.20261758)）。候補の変数を大量に入れて選ばせると、処置の影響を受けた変数など、そろえてはいけない変数が少し混じるだけで推定値が偏る（[Hünermund, Louw, and Caspi 2023](https://doi.org/10.1515/jci-2022-0078)）。
+- **学習器を1つに決めない。** 上の例でも、学習器によって ATE は数千ドル違った。ラッソは、標本が大きくても効いている変数を落とし、交絡を残すことがある。[Wüthrich and Zhu (2023)](https://doi.org/10.1162/rest_a_01128) は、罰則を1.5倍にしても結果が変わらないかを確かめるよう勧めている。
+- **部分線形モデルの係数は ATE と限らない。** 効果が人によって違うと、係数は、資格のある人とない人が混ざっている（処置の分散が大きい）$X$ ほど重い平均になる（[Goldsmith-Pinkham, Hull, and Kolesár 2024](https://doi.org/10.1257/aer.20221116)）。平均の効果を知りたいなら AIPW を使う。
+- **傾向スコアの端を見る。** 0や1に近い人には大きな重みが付き、上の線形・ロジットのように1世帯で推定値が動く。[Chernozhukov et al. (2018)](https://doi.org/10.1111/ectj.12097) は0.01と0.99で切った。切る位置を変えて、結果が保たれるかも見る。
+- **まとまりのあるデータは、まとまりごとに分ける。** 同じ学校や同じ個人の観測が学習側と予測側に分かれると、交差適合をしても独立にならない。分割も標準誤差もまとまりの単位にする（Ahrens et al. 2026）。まとまりが2方向にあるときの方法もある（[Chiang, Kato, Ma, and Sasaki 2022](https://doi.org/10.1080/07350015.2021.1895815)）。
 
 ## 参考文献
 
-- Ahrens, A., Chernozhukov, V., Hansen, C., Kozbur, D., Schaffer, M. E., & Wiemann, T. (2026). An introduction to double/debiased machine learning. *Journal of Economic Literature*, 64(4), 1263–1313.
-- Chernozhukov, V., Chetverikov, D., Demirer, M., Duflo, E., Hansen, C., Newey, W., & Robins, J. (2018). Double/debiased machine learning for treatment and structural parameters. *Econometrics Journal*, 21(1), C1–C68.
-- Chernozhukov, V., & Hansen, C. (2004). The effects of 401(k) participation on the wealth distribution: An instrumental quantile regression analysis. *Review of Economics and Statistics*, 86(3), 735–751.
-- Chiang, H. D., Kato, K., Ma, Y., & Sasaki, Y. (2022). Multiway cluster robust double/debiased machine learning. *Journal of Business & Economic Statistics*, 40(3), 1046–1056.
-- Dube, A., Jacobs, J., Naidu, S., & Suri, S. (2020). Monopsony in online labor markets. *American Economic Review: Insights*, 2(1), 33–46.
-- Goldsmith-Pinkham, P., Hull, P., & Kolesár, M. (2024). Contamination bias in linear regressions. *American Economic Review*, 114(12), 4015–4051.
-- Hünermund, P., Louw, B., & Caspi, I. (2023). Double machine learning and automated confounder selection: A cautionary tale. *Journal of Causal Inference*, 11(1), 20220078.
-- Poterba, J. M., Venti, S. F., & Wise, D. A. (1995). Do 401(k) contributions crowd out other personal saving? *Journal of Public Economics*, 58(1), 1–32.
-- Wüthrich, K., & Zhu, Y. (2023). Omitted variable bias of Lasso-based inference methods: A finite sample analysis. *Review of Economics and Statistics*, 105(4), 982–997.
+- Ahrens, A., Chernozhukov, V., Hansen, C., Kozbur, D., Schaffer, M. E., & Wiemann, T. (2026). [An introduction to double/debiased machine learning](https://doi.org/10.1257/jel.20261758). *Journal of Economic Literature*, 64(4), 1263–1313.
+- Chernozhukov, V., Chetverikov, D., Demirer, M., Duflo, E., Hansen, C., Newey, W., & Robins, J. (2018). [Double/debiased machine learning for treatment and structural parameters](https://doi.org/10.1111/ectj.12097). *Econometrics Journal*, 21(1), C1–C68.
+- Chernozhukov, V., & Hansen, C. (2004). [The effects of 401(k) participation on the wealth distribution: An instrumental quantile regression analysis](https://doi.org/10.1162/0034653041811734). *Review of Economics and Statistics*, 86(3), 735–751.
+- Chiang, H. D., Kato, K., Ma, Y., & Sasaki, Y. (2022). [Multiway cluster robust double/debiased machine learning](https://doi.org/10.1080/07350015.2021.1895815). *Journal of Business & Economic Statistics*, 40(3), 1046–1056.
+- Dube, A., Jacobs, J., Naidu, S., & Suri, S. (2020). [Monopsony in online labor markets](https://doi.org/10.1257/aeri.20180150). *American Economic Review: Insights*, 2(1), 33–46.
+- Goldsmith-Pinkham, P., Hull, P., & Kolesár, M. (2024). [Contamination bias in linear regressions](https://doi.org/10.1257/aer.20221116). *American Economic Review*, 114(12), 4015–4051.
+- Hünermund, P., Louw, B., & Caspi, I. (2023). [Double machine learning and automated confounder selection: A cautionary tale](https://doi.org/10.1515/jci-2022-0078). *Journal of Causal Inference*, 11(1), 20220078.
+- Poterba, J. M., Venti, S. F., & Wise, D. A. (1995). [Do 401(k) contributions crowd out other personal saving?](https://doi.org/10.1016/0047-2727%2894%2901462-w) *Journal of Public Economics*, 58(1), 1–32.
+- Wüthrich, K., & Zhu, Y. (2023). [Omitted variable bias of Lasso-based inference methods: A finite sample analysis](https://doi.org/10.1162/rest_a_01128). *Review of Economics and Statistics*, 105(4), 982–997.

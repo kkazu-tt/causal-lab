@@ -32,7 +32,7 @@ library(contdid)
 
 ## 最近の論文で変わったこと
 
-- **並行トレンドだけでは、量の違う群どうしの比較は因果効果にならない。** 量の多い群と少ない群の差には、量の違いによる効果のほかに、同じ量に対する効き方が群で違う分（選択の偏り）が混ざる。Callaway, Goodman-Bacon, and Sant'Anna (2026) は、普通の並行トレンドを仮定したと書きながら、強い並行トレンドを仮定したかのように結果を読む論文が多いと指摘する。
+- **並行トレンドだけでは、量の違う群どうしの比較は因果効果にならない。** 量の多い群と少ない群の差には、量の違いによる効果のほかに、同じ量に対する効き方が群で違う分（選択の偏り）が混ざる。[Callaway, Goodman-Bacon, and Sant'Anna (2026)](https://doi.org/10.1257/aer.20240137) は、普通の並行トレンドを仮定したと書きながら、強い並行トレンドを仮定したかのように結果を読む論文が多いと指摘する。
 - **TWFE の係数を1つの要約として使わない。** 結果を「処置後 × 処置の量」に回帰した係数は、何を部品とみなすかで解釈が変わり、どの解釈にも難点がある。水準の加重平均とみると、重みの合計は1ではなく0になる。量が平均より少ない単位は、処置を受けていても比較群の側に回る。
 - **知りたいものを先に決めて、別々に推定する。** 水準の平均は、処置を受けた単位と受けない単位の変化の差で足りる。傾きの平均は、処置を受けた単位の中で変化を量に当てはめ、その微分を平均する。
 
@@ -128,6 +128,7 @@ record(
   se = res$overall_att_se,
   estimator = "連続な処置の DID（contdid）",
   recent = "Callaway, Goodman-Bacon, and Sant'Anna (2026, AER)",
+  recent_url = "https://doi.org/10.1257/aer.20240137",
   att = att, att_python = reticulate::py$att_py,
   acrt = acrt, acrt_python = reticulate::py$acrt_py,
   acrt_se = res$overall_acrt_se,
@@ -244,14 +245,14 @@ for share in [0, 0.2, 0.5]:  # 処置を受けない単位の割合
 
 ## 落とし穴
 
-- **処置前の推移を調べても、強い並行トレンドは確かめられない。** 処置前に見えるのは処置が無い場合の結果だけで、量ごとの効き方の違いは現れない（Callaway, Goodman-Bacon, and Sant'Anna 2026）。効きやすさが量の選び方と関係しない理由を、制度や文脈から説明する必要がある。
+- **処置前の推移を調べても、強い並行トレンドは確かめられない。** 処置前に見えるのは処置が無い場合の結果だけで、量ごとの効き方の違いは現れない（[Callaway, Goodman-Bacon, and Sant'Anna 2026](https://doi.org/10.1257/aer.20240137)）。効きやすさが量の選び方と関係しない理由を、制度や文脈から説明する必要がある。
 - **水準が大きいことと、量を増やす効果が大きいことを混同しない。** どの量でも水準の効果が大きく、それでも傾きは0か負ということがありうる。「もっと増やせばもっと効く」と言うには傾きの推定が要る（Callaway, Goodman-Bacon, and Sant'Anna 2026）。
 - **処置を受けない単位がいないと、水準は推定できない。** 量が最も少ない群と比べることはできるが、その差を因果効果と読むには強い並行トレンドが要る（Callaway, Goodman-Bacon, and Sant'Anna 2026）。この例のように7州しかないときも、その7州の動きに結果が左右される。
-- **最初から量が違う処置では、最初の量をそろえて比べる。** 税や価格は、処置の前の期にもすでに単位ごとに違うことが多い。de Chaisemartin et al. (2026) は、最初の量が同じで、その後に量が変わった単位と変わらなかった単位を比べる方法を示す。上の例では最初の税額をそろえていない。1985年の税額を回帰に加えると、傾きの平均は `r sprintf("%.4f", acrt)` から `r sprintf("%.4f", acrt_adj)` になる。
+- **最初から量が違う処置では、最初の量をそろえて比べる。** 税や価格は、処置の前の期にもすでに単位ごとに違うことが多い。[de Chaisemartin et al. (2026)](https://arxiv.org/abs/2201.06898) は、最初の量が同じで、その後に量が変わった単位と変わらなかった単位を比べる方法を示す。上の例では最初の税額をそろえていない。1985年の税額を回帰に加えると、傾きの平均は `r sprintf("%.4f", acrt)` から `r sprintf("%.4f", acrt_adj)` になる。
 - **`contdid` は 0.1.3 以降を使う。** それより前の版には、量ごとの曲線が（とくに範囲の端で）ずれ、傾きの標準誤差が小さく出すぎる不具合があった（パッケージの更新履歴による）。
 
 ## 参考文献
 
-- Callaway, B., Goodman-Bacon, A., & Sant'Anna, P. H. C. (2026). Difference-in-differences with a continuous treatment. *American Economic Review*, 116(12), 4437–4483.
-- de Chaisemartin, C., D'Haultfœuille, X., Sow, D., Vazquez-Bare, G., & Pasquier, F. (2026). Difference-in-differences estimators for treatments continuously distributed at every period. arXiv:2201.06898.
+- Callaway, B., Goodman-Bacon, A., & Sant'Anna, P. H. C. (2026). [Difference-in-differences with a continuous treatment](https://doi.org/10.1257/aer.20240137). *American Economic Review*, 116(12), 4437–4483.
+- de Chaisemartin, C., D'Haultfœuille, X., Sow, D., Vazquez-Bare, G., & Pasquier, F. (2026). [Difference-in-differences estimators for treatments continuously distributed at every period](https://arxiv.org/abs/2201.06898). arXiv:2201.06898.
 - Stock, J. H., & Watson, M. W. (2007). *Introduction to Econometrics* (2nd ed.). Pearson Addison Wesley.

@@ -282,16 +282,16 @@ print(f"推定した AMCE: {fit.params['x']:.3f}  95%信頼区間: [{lo:.3f}, {h
 
 ## 落とし穴
 
-- **AMCE は、属性の組み合わせの分布に依存する。** ほかの属性についての平均なので、実験で使った割り当ての確率が変われば AMCE も変わる。現実の候補者の分布に近い割り当てにするか、分布を変えたときの AMCE を推定し直す（de la Cuesta, Egami, and Imai 2022）。
-- **AMCE は「多数派の選好」ではない。** 少数の回答者が強く反応すると、多数派が逆の選好を持っていても AMCE は正になりうる。上の所属政党の例のように、逆向きの強い選好が打ち消し合って0になることもある（Abramson, Koçak, and Magazinnik 2022）。
-- **下位集団どうしを AMCE の差で比べない。** AMCE の差は基準の水準への評価の差を含み、基準の水準の選び方で変わる。限界平均の差で比べる（Leeper, Hobolt, and Tilley 2020）。
+- **AMCE は、属性の組み合わせの分布に依存する。** ほかの属性についての平均なので、実験で使った割り当ての確率が変われば AMCE も変わる。現実の候補者の分布に近い割り当てにするか、分布を変えたときの AMCE を推定し直す（[de la Cuesta, Egami, and Imai 2022](https://doi.org/10.1017/pan.2020.40)）。
+- **AMCE は「多数派の選好」ではない。** 少数の回答者が強く反応すると、多数派が逆の選好を持っていても AMCE は正になりうる。上の所属政党の例のように、逆向きの強い選好が打ち消し合って0になることもある（[Abramson, Koçak, and Magazinnik 2022](https://doi.org/10.1111/ajps.12714)）。
+- **下位集団どうしを AMCE の差で比べない。** AMCE の差は基準の水準への評価の差を含み、基準の水準の選び方で変わる。限界平均の差で比べる（[Leeper, Hobolt, and Tilley 2020](https://doi.org/10.1017/pan.2019.30)）。
 - **標準誤差は回答者でクラスターする。** 1人が何課題も答えるので、プロフィールを独立に扱うと標準誤差が小さく出すぎる。
 
 最近の論文をもとにした続き：[リスト実験](list-experiment.qmd)、[MRP](mrp.qmd)。
 
 ## 参考文献
 
-- Abramson, S. F., Koçak, K., & Magazinnik, A. (2022). What do we learn about voter preferences from conjoint experiments? *American Journal of Political Science*, 66(4), 1008–1020.
-- de la Cuesta, B., Egami, N., & Imai, K. (2022). Improving the external validity of conjoint analysis: The essential role of profile distribution. *Political Analysis*, 30(1), 19–45.
-- Hainmueller, J., Hopkins, D. J., & Yamamoto, T. (2014). Causal inference in conjoint analysis: Understanding multidimensional choices via stated preference experiments. *Political Analysis*, 22(1), 1–30.
-- Leeper, T. J., Hobolt, S. B., & Tilley, J. (2020). Measuring subgroup preferences in conjoint experiments. *Political Analysis*, 28(2), 207–221.
+- Abramson, S. F., Koçak, K., & Magazinnik, A. (2022). [What do we learn about voter preferences from conjoint experiments?](https://doi.org/10.1111/ajps.12714) *American Journal of Political Science*, 66(4), 1008–1020.
+- de la Cuesta, B., Egami, N., & Imai, K. (2022). [Improving the external validity of conjoint analysis: The essential role of profile distribution](https://doi.org/10.1017/pan.2020.40). *Political Analysis*, 30(1), 19–45.
+- Hainmueller, J., Hopkins, D. J., & Yamamoto, T. (2014). [Causal inference in conjoint analysis: Understanding multidimensional choices via stated preference experiments](https://doi.org/10.1093/pan/mpt024). *Political Analysis*, 22(1), 1–30.
+- Leeper, T. J., Hobolt, S. B., & Tilley, J. (2020). [Measuring subgroup preferences in conjoint experiments](https://doi.org/10.1017/pan.2019.30). *Political Analysis*, 28(2), 207–221.
