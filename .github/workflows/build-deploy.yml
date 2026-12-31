@@ -56,6 +56,9 @@ jobs:
           python-version: "3.x"
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # uvのダウンロードキャッシュ。版は固定しない方針のまま、取得だけ速くする（2026-12-31）。
+          enable-cache: true
 
       # 出たばかりの Python にはパッケージのバイナリがまだ無いことがある。そのときは1つ前の版で作り、警告を残す。
       - name: Python のパッケージ
@@ -192,6 +195,9 @@ jobs:
           path: _site
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # uvのダウンロードキャッシュ。版は固定しない方針のまま、取得だけ速くする（2026-12-31）。
+          enable-cache: true
 
       # 工程の上限に掛かれば、この工程が失敗になり rollback が動く（ジョブの上限だと取り消しになり、動かない）。
       - name: 本番を確かめる
