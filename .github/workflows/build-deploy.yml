@@ -10,6 +10,8 @@ on:
     paths-ignore:
       - "**.md"
   pull_request:
+    paths-ignore:
+      - "**.md"
   schedule:
     # 月曜と火曜の 10:00 JST。月曜に載った新着の論文の解説を、slack-agent が月曜のうちに書き、火曜に取り込む。
     - cron: "0 1 * * 1,2"
@@ -24,7 +26,7 @@ env:
 
 concurrency:
   group: deploy-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
