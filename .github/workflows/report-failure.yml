@@ -12,9 +12,9 @@ on:  # zizmor: ignore[dangerous-triggers]
       - Build and deploy
       - Dependabot auto-merge
     types: [completed]
-  # 後の実行が成功した失敗の Issue を閉じ、workflow_run の届かない失敗に Issue を立てる見回り（close のジョブ）。12:35 JST。
+  # 後の実行が成功した失敗の Issue を閉じ、workflow_run の届かない失敗に Issue を立てる見回り（close のジョブ）。金曜12:35 JST、週1。
   schedule:
-    - cron: "35 3 * * *"
+    - cron: "35 3 * * 5"  # 金曜12:35 JST（Actions分数削減のため週1、2026-12-31）
   workflow_dispatch:
 
 permissions: {}
