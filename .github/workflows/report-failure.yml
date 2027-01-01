@@ -27,7 +27,7 @@ jobs:
       actions: read
       issues: write
       pull-requests: write
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - name: 失敗したジョブのログを添えて Issue を立てる
@@ -91,7 +91,7 @@ jobs:
     permissions:
       actions: read
       issues: write
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - name: 後の実行が成功した失敗の Issue を閉じる
